@@ -402,15 +402,19 @@ const HOURS = Array.from({ length: 36 }, (_, i) => `${L.pad(6 + (i >> 1))}:${i %
 function noticeCard() {
   const c = avisos.current();
   if (!avisos.supported()) return '<section class="card"><p class="note">Para recibir el aviso diario, abre Finan desde el ícono de tu pantalla de inicio.</p></section>';
-  return `<section class="card" style="padding-block:4px"><button class="tog" role="switch" aria-checked="${!!c}" data-act="notice"><span>Aviso diario<small>Cuánto puedes gastar hoy</small></span><i></i></button>
+  return `<section class="card" style="padding-block:4px"><button class="tog" role="switch" aria-checked="${busy ? noticeTo : !!c}" ${busy ? 'aria-busy="true"' : ''} data-act="notice"><span>Aviso diario<small>Cuánto puedes gastar hoy</small></span><i></i></button>
+    ${noticeMsg ? `<p class="note ${busy ? '' : 'bad'}" role="status">${esc(noticeMsg)}</p>` : ''}
     ${c ? `<label class="opt"><span>Hora</span><select id="hour">${HOURS.map(h => `<option ${h === c.time ? 'selected' : ''}>${h}</option>`).join('')}</select></label>` : ''}</section>`;
 }
-let busy = false;
-async function setNotice(run, done) {
-  if (busy) return; busy = true;
-  try { await run(); toast(done); }
-  catch (e) { toast(e.message === 'permiso' ? 'Activa los avisos de Finan en Ajustes del iPhone' : 'No se pudo activar el aviso. Revisa tu internet.'); }
-  finally { busy = false; if (sheet.open && !form && !closing) openSettings(); }
+let busy = false, noticeMsg = '', noticeTo = false;
+const WHY = { permiso: 'Las notificaciones de Finan están bloqueadas. Actívalas en Ajustes del iPhone → Notificaciones.', red: 'No pude conectar con el servidor de avisos. Revisa tu internet y prueba otra vez.', servidor: 'El servicio de avisos rechazó el registro. Prueba otra vez.', registro: 'El iPhone no entregó el registro de avisos. Cierra Finan por completo, ábrela y prueba otra vez.', app: 'Finan no terminó de cargar. Ciérrala por completo, ábrela y prueba otra vez.' };
+const redraw = () => { if (sheet.open && !form && !closing) openSettings(); };
+async function setNotice(run, done, to = true) {
+  if (busy) return; busy = true; noticeTo = to; noticeMsg = to ? 'Activando…' : 'Apagando…';
+  const going = run(); redraw(); // primero la petición: iOS exige que salga directo del toque
+  try { await going; noticeMsg = ''; toast(done); }
+  catch (e) { noticeMsg = `${WHY[e.step] || 'No se pudo activar.'} (${e.step || e.name}: ${e.detail || e.message})`; }
+  finally { busy = false; redraw(); }
 }
 function openSettings() {
   endClose();
@@ -447,6 +451,7 @@ $('#file').onchange = async e => {
 function toast(msg, undo) {
   clearTimeout(toastT);
   $('#toast').innerHTML = `<span>${msg}</span>${undo ? '<button data-act="undo">Deshacer</button>' : ''}`;
+  try { $('#toast').hidePopover(); $('#toast').showPopover(); } catch { /* sin popover queda detrás de la hoja */ }
   $('#toast').classList.add('on'); toastT = setTimeout(() => $('#toast').classList.remove('on'), 4000);
 }
 
@@ -458,7 +463,7 @@ const toggle = k => {
   b.classList.add('still'); b.setAttribute('aria-checked', v); b.offsetWidth; b.classList.remove('still'); b.setAttribute('aria-checked', !v);
 };
 const acts = {
-  notice: () => avisos.current() ? setNotice(avisos.turnOff, 'Aviso diario apagado') : setNotice(() => avisos.turnOn('08:00'), 'Te avisaré a las 08:00'),
+  notice: () => avisos.current() ? setNotice(avisos.turnOff, 'Aviso diario apagado', false) : setNotice(() => avisos.turnOn('08:00'), 'Te avisaré a las 08:00'),
   tab: d => { const dir = Math.sign(tabX(d.t) - tabX(tab)); tab = d.t; go(dir); },
   month: d => { ym = L.addMonths(ym, Number(d.n)); go(Number(d.n)); },
   today: () => { const m = L.ymOf(new Date()), dir = m < ym ? -1 : m > ym ? 1 : 0; ym = m; go(dir); },

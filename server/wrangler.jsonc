@@ -3,6 +3,7 @@
   "main": "worker.js",
   "compatibility_date": "2026-10-01",
   "triggers": { "crons": ["*/15 * * * *"] },
+  "observability": { "enabled": true },
   "vars": { "ORIGIN": "https://jesusnizama.github.io" },
   "kv_namespaces": [{ "binding": "SUBS", "id": "cef108279c954a58915627d50665bc8b" }]
 }

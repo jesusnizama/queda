@@ -1,7 +1,7 @@
 // Red primero, copia local si no hay internet. También arma el aviso diario con los datos del teléfono.
 import { normalize, notice } from './logic.js';
-const CACHE = 'finan-v5', DATA = 'finan-datos';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'motion.js', 'pet.js', 'sky.js', 'field.js', 'avisos.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-512.png'];
+const CACHE = 'finan-v6', DATA = 'finan-datos';
+const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'motion.js', 'pet.js', 'sky.js', 'field.js', 'avisos.js', 'manifest.webmanifest', 'icons/finan-180.png', 'icons/finan-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== DATA && /^(finan|queda)-/.test(k)).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
@@ -23,6 +23,6 @@ self.addEventListener('push', e => e.waitUntil((async () => {
   try { hola = e.data?.json().kind === 'hola'; } catch { /* sin contenido */ }
   try { const r = await (await caches.open(DATA)).match('estado'); if (r) n = notice(normalize(await r.json())); } catch { /* queda el respaldo */ }
   if (hola) n = { title: 'Aviso diario activado', body: `Así se verá: ${n.title}.` };
-  await self.registration.showNotification(n.title, { body: n.body, tag: 'finan-dia', icon: 'icons/icon-180.png' });
+  await self.registration.showNotification(n.title, { body: n.body, tag: 'finan-dia', icon: 'icons/finan-180.png' });
 })()));
 self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil(self.clients.matchAll({ type: 'window' }).then(w => w[0] ? w[0].focus() : self.clients.openWindow('./'))); });

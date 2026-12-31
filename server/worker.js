@@ -19,8 +19,9 @@ async function send(env, key, sub, kind) {
   const res = await fetch(sub.endpoint, { method: 'POST', body: await encrypt(JSON.stringify({ kind }), sub.p, sub.a),
     headers: { Authorization: await vapid(sub.endpoint, JSON.parse(env.VAPID), 'https://jesusnizama.github.io/queda/'), 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', TTL: '14400', Urgency: 'high' } });
   if (res.status === 404 || res.status === 410) await env.SUBS.delete(key); // el teléfono ya no existe
-  else if (!res.ok) console.error('push', res.status, (await res.text()).slice(0, 200));
-  return res.status;
+  const reason = res.ok ? '' : (await res.text()).slice(0, 120);
+  if (!res.ok) console.error('push', kind, res.status, reason);
+  return { status: res.status, reason };
 }
 export default {
   async fetch(req, env) {
@@ -33,7 +34,7 @@ export default {
     if (req.method !== 'POST') return out({ error: 'no' }, 405);
     const p = parse(b); if (!p) return out({ error: 'datos' }, 400);
     const key = await idOf(p.sub.endpoint), isNew = !(await env.SUBS.get(key));
-    if (isNew) { const s = await send(env, key, p.sub, 'hola'); if (s < 200 || s > 299) return out({ error: 'push', status: s }, 502); } // si no llega el primero, no se guarda
+    if (isNew) { const s = await send(env, key, p.sub, 'hola'); if (s.status < 200 || s.status > 299) return out({ error: 'push', ...s }, 502); } // si no llega el primero, no se guarda
     await env.SUBS.put(key, JSON.stringify(p.sub), { metadata: { time: p.time, tz: p.tz } });
     return out({ ok: true });
   },

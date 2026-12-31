@@ -12,18 +12,40 @@ export const supported = () => 'serviceWorker' in navigator && 'PushManager' in 
 // Copia de los datos para que el aviso pueda calcularse con la app cerrada
 export const mirror = json => { window.caches?.open('finan-datos').then(c => c.put('estado', new Response(json))).catch(() => {}); };
 
-async function post(method, body) {
-  const r = await fetch(SERVER + '/sub', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (!r.ok) throw new Error('servidor ' + r.status);
+// Cada paso tiene tiempo límite y un error con nombre, para poder decir qué falló de verdad
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const fail = (step, detail = '') => Object.assign(new Error(step), { step, detail: String(detail).slice(0, 80) });
+const within = (p, ms, step) => Promise.race([p, wait(ms).then(() => { throw fail(step, 'tardó demasiado'); })]);
+
+async function post(method, body, tries = 1) {
+  for (let i = 1; ; i++) {
+    let r, e;
+    try { r = await within(fetch(SERVER + '/sub', { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), 12000, 'red'); }
+    catch (x) { e = x.step ? x : fail('red', x.message); }
+    if (r?.ok) return;
+    if (r) { const j = await r.json().catch(() => ({})); e = fail('servidor', [r.status, j.status, j.reason].filter(Boolean).join(' ')); }
+    if (i >= tries || r?.status < 500) throw e;
+    await wait(1500 * i);
+  }
+}
+async function worker() {
+  if (!await navigator.serviceWorker.getRegistration()) await navigator.serviceWorker.register('sw.js', { type: 'module' }).catch(e => { throw fail('app', e.message); });
+  return within(navigator.serviceWorker.ready, 10000, 'app');
 }
 async function subscribe(time) {
-  const reg = await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(PUBLIC_KEY) });
-  await post('POST', { sub: sub.toJSON(), time, tz: zone() });
+  const reg = await worker(), ask = () => within(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(PUBLIC_KEY) }), 45000, 'registro');
+  let sub = await reg.pushManager.getSubscription();
+  try { sub ||= await ask(); } catch (e) { throw e.step ? e : fail('registro', `${e.name}: ${e.message}`); }
+  try { await post('POST', { sub: sub.toJSON(), time, tz: zone() }, 3); }
+  catch (e) { // registro vencido: se pide uno nuevo una sola vez
+    if (!/ 4(04|10)\b/.test(e.detail)) throw e;
+    await sub.unsubscribe(); sub = await ask(); await post('POST', { sub: sub.toJSON(), time, tz: zone() });
+  }
   localStorage.setItem(KEY, JSON.stringify({ time, tz: zone() }));
 }
 export async function turnOn(time) { // debe llamarse desde un toque: iOS lo exige para pedir permiso
-  if (await Notification.requestPermission() !== 'granted') throw new Error('permiso');
+  const p = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  if (p !== 'granted') throw fail('permiso', p);
   await subscribe(time);
 }
 export async function turnOff() {

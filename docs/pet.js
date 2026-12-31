@@ -1,6 +1,6 @@
 // La mascota: un cubo de cristal en 3D real (se calcula en la GPU). Mira tu dedo, parpadea, se duerme y reacciona a tu plata.
 import { reduced } from './motion.js';
-const FS = `precision highp float;
+export const FS = `precision highp float;
 uniform vec2 R; uniform mat3 M; uniform vec2 shp,sq,gaze; uniform vec4 eye; uniform vec3 A,B,C; uniform float t;
 float box(vec3 p,vec3 b,float r){ vec3 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r; }
 float map(vec3 p){
@@ -43,7 +43,7 @@ void main(){
   gl_FragColor=vec4(clamp(c,0.,1.)*al,al);
 }`;
 // Forma y color dicen cómo va el mes: cubo azul = bien, ámbar = justo, rojo con aristas = te pasaste, esfera verde = entró plata
-const LOOKS = {
+export const LOOKS = {
   bien: { A: [.04, .07, 1], B: [1, .16, .74], C: [.96, .90, 1], round: 0, facet: 0 },
   nuevo: { A: [.10, .17, .42], B: [.52, .66, 1], C: [.97, .97, 1], round: .25, facet: 0 },
   justo: { A: [1, .34, .02], B: [1, .10, .30], C: [1, .90, .70], round: .15, facet: 0 },

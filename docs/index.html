@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Finan</title>
 <meta name="description" content="Cuánta plata tienes libre hoy y este mes.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://finan-avisos.finan-avisos.workers.dev">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
@@ -13,8 +13,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Finan">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="icon" href="icons/icon-180.png">
+<link rel="apple-touch-icon" href="icons/finan-180.png">
+<link rel="icon" href="icons/finan-180.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -23,7 +23,7 @@
 <main id="screen"></main>
 <nav id="nav" aria-label="Secciones"></nav>
 <dialog id="sheet"></dialog>
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toast" popover="manual" role="status" aria-live="polite"></div>
 <input type="file" id="file" accept="application/json,.json" hidden>
 <script type="module" src="app.js"></script>
 </body>

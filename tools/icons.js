@@ -1,27 +1,31 @@
-// Dibuja el icono (campo de puntos con un cometa rojo) y lo guarda como PNG.
-import { deflateSync, crc32 } from 'node:zlib';
-import { writeFileSync } from 'node:fs';
-const chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), l = Buffer.alloc(4), c = Buffer.alloc(4); l.writeUInt32BE(d.length); c.writeUInt32BE(crc32(b)); return Buffer.concat([l, b, c]); };
-const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-for (const S of [180, 512]) {
-  const N = 9, cell = S / (N + 1.6), off = (S - cell * N) / 2, raw = Buffer.alloc(S * (S * 3 + 1));
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const g = Math.max(0, 1 - Math.hypot(x / S - .3, y / S - .2) / .9) ** 2;
-    let col = [6 + 60 * g, 5 + 5 * g, 7 + 12 * g];
-    const cx = Math.floor((x - off) / cell), cy = Math.floor((y - off) / cell);
-    if (cx >= 0 && cy >= 0 && cx < N && cy < N) {
-      // cola desde arriba a la izquierda hasta la cabeza blanca
-      const t = Math.min(1, Math.max(0, ((cx - 1) * 5 + (cy - 1.5) * 4) / 41));
-      const d = Math.hypot(cx - 1 - 5 * t, cy - 1.5 - 4 * t);
-      const heat = Math.max(0, 1 - d / (1 + 1.7 * t)) * (.35 + .65 * t);
-      const r = cell * (.09 + .37 * Math.min(1, heat * 1.5));
-      const px = off + (cx + .5) * cell, py = off + (cy + .5) * cell;
-      const a = Math.min(1, Math.max(0, r - Math.hypot(x + .5 - px, y + .5 - py) + .5));
-      const c = heat > .55 ? mix([255, 59, 71], [255, 255, 255], Math.min(1, (heat - .55) / .25)) : mix([70, 60, 64], [255, 45, 60], Math.min(1, heat * 3));
-      col = mix(col, c, a);
-    }
-    const i = y * (S * 3 + 1) + 1 + x * 3; col.forEach((v, k) => raw[i + k] = Math.round(v));
-  }
-  const h = Buffer.alloc(13); h.writeUInt32BE(S, 0); h.writeUInt32BE(S, 4); h[8] = 8; h[9] = 2;
-  writeFileSync(new URL(`../docs/icons/icon-${S}.png`, import.meta.url), Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', h), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
-}
+// Dibuja el ícono: la mascota real (mismo shader de docs/pet.js) mirando al frente. Usa Chrome sin ventana. Uso: node tools/icons.js
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+const root = new URL('../docs/', import.meta.url), dir = mkdtempSync(join(tmpdir(), 'finan-')), wait = ms => new Promise(r => setTimeout(r, ms));
+const pet = readFileSync(new URL('pet.js', root), 'utf8').replace(/^import .*$/m, 'const reduced = false;');
+const page = `<script type="module">
+import { FS, LOOKS } from 'data:text/javascript;base64,${Buffer.from(pet).toString('base64')}';
+const N = 1536, cv = Object.assign(document.createElement('canvas'), { width: N, height: N }), gl = cv.getContext('webgl', { premultipliedAlpha: true, preserveDrawingBuffer: true });
+const mk = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; }, p = gl.createProgram();
+gl.attachShader(p, mk(gl.VERTEX_SHADER, 'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}')); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p); gl.useProgram(p);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(gl.getAttribLocation(p, 'a'), 2, gl.FLOAT, false, 0, 0);
+const u = n => gl.getUniformLocation(p, n), L = LOOKS.bien;
+gl.uniformMatrix3fv(u('M'), false, [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform2f(u('R'), N, N); gl.uniform2f(u('shp'), 0, 0); gl.uniform2f(u('sq'), 1, 1); gl.uniform2f(u('gaze'), 0, 0); gl.uniform4f(u('eye'), .088, .108, 0, 0);
+for (const k of 'ABC') gl.uniform3fv(u(k), L[k]); gl.uniform1f(u('t'), 0); gl.viewport(0, 0, N, N); gl.drawArrays(gl.TRIANGLES, 0, 3);
+window.out = [180, 512].map(S => { const c = Object.assign(document.createElement('canvas'), { width: S, height: S }), x = c.getContext('2d', { alpha: false }); x.imageSmoothingQuality = 'high';
+  const g = x.createLinearGradient(0, 0, 0, S); g.addColorStop(0, '#1d1f26'); g.addColorStop(1, '#050507'); x.fillStyle = g; x.fillRect(0, 0, S, S);
+  const d = S * 1.36; x.drawImage(cv, (S - d) / 2, (S - d) / 2, d, d); return c.toDataURL('image/png'); });
+</script>`;
+writeFileSync(join(dir, 'i.html'), page);
+const ch = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=9411', `--user-data-dir=${dir}/p`, '--no-first-run', `file://${dir}/i.html`], { stdio: 'ignore' });
+try {
+  let t; for (let i = 0; i < 50 && !t; i++) { await wait(200); t = (await fetch('http://127.0.0.1:9411/json').then(r => r.json()).catch(() => [])).find(x => x.type === 'page'); }
+  const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r; });
+  const ask = () => new Promise(r => { ws.onmessage = e => r(JSON.parse(e.data).result?.result?.value); ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: 'JSON.stringify(window.out||null)' } })); });
+  let out; for (let i = 0; i < 40 && !out; i++) { out = JSON.parse(await ask() || 'null'); await wait(250); }
+  if (!out) throw new Error('Chrome no dibujó el ícono');
+  [180, 512].forEach((s, i) => writeFileSync(new URL(`icons/finan-${s}.png`, root), Buffer.from(out[i].split(',')[1], 'base64'))); ws.close();
+} finally { ch.kill(); await wait(500); rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+process.exit();

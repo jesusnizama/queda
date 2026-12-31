@@ -41,3 +41,8 @@ test('avisa a la hora local de cada teléfono, una vez, y olvida los que ya no e
     status = 500; assert.equal((await call('POST', b)).status, 502); assert.equal(kv.size, 0);
   } finally { globalThis.fetch = real; }
 });
+test('la página tiene permiso para hablar con el servidor de avisos', async () => {
+  const { readFileSync } = await import('node:fs'), read = f => readFileSync(new URL(`../docs/${f}`, import.meta.url), 'utf8');
+  const server = read('avisos.js').match(/^const SERVER = '([^']+)'/m)[1];
+  assert.ok(read('index.html').match(/connect-src ([^;"]+)/)[1].split(' ').includes(server));
+});
