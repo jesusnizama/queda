@@ -1,5 +1,5 @@
 // Red primero, copia local si no hay internet. Los datos del usuario nunca pasan por aquí.
-const CACHE = 'queda-v3';
+const CACHE = 'finan-v4';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'motion.js', 'pet.js', 'sky.js', 'field.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

@@ -22,9 +22,34 @@ export const amountFor = (r, ym) => {
   return v ? v.cents : 0;
 };
 
-export const recurring = (state, ym, kind) => state.rec
+// Deudas: un fijo con `debt` (lo que se debía al anotarla). La cuota se cobra sola hasta que el saldo llega a cero.
+const extraPaid = (state, r, ym) => sum(state.movs.filter(m => m.debt === r.id && m.date.startsWith(ym)));
+// Cuota que toca en `ym`. Los meses pasados sin pagar no bajan el saldo; los próximos se suponen pagados.
+export function debtPayment(state, r, ym, cur = ymOf(new Date())) {
+  let bal = r.debt;
+  for (let m = r.start; ; m = addMonths(m, 1)) {
+    bal = Math.max(0, bal - extraPaid(state, r, m));
+    const pay = Math.min(amountFor(r, m), bal);
+    if (m >= ym) return pay;
+    if (r.done[m] || m >= cur) bal -= pay;
+  }
+}
+export function debtInfo(state, r, cur = ymOf(new Date())) {
+  const extra = sum(state.movs.filter(m => m.debt === r.id));
+  const paid = Math.min(r.debt, extra + sum(Object.keys(r.done), m => debtPayment(state, r, m, cur)));
+  const left = r.debt - paid;
+  let m = r.start > cur ? r.start : cur, bal = left, months = 0, end = null;
+  if (r.done[m]) m = addMonths(m, 1);
+  const next = m;
+  for (; bal > 0 && months < 600; m = addMonths(m, 1)) { const q = amountFor(r, m); if (!q) break; bal -= q; months++; end = m; }
+  return { total: r.debt, paid, left, months, next, end: bal > 0 ? null : end, quota: amountFor(r, next) };
+}
+export const debts = state => state.rec.filter(r => r.debt != null && !r.end);
+
+export const recurring = (state, ym, kind, cur) => state.rec
   .filter(r => r.kind === kind && r.start <= ym && (!r.end || ym <= r.end))
-  .map(r => ({ ...r, cents: amountFor(r, ym), dueDay: Math.min(r.day, daysIn(ym)), isDone: !!r.done[ym] }))
+  .map(r => ({ ...r, cents: r.debt != null ? debtPayment(state, r, ym, cur) : amountFor(r, ym), dueDay: Math.min(r.day, daysIn(ym)), isDone: !!r.done[ym] }))
+  .filter(r => r.debt == null || r.cents > 0)
   .sort((a, b) => a.dueDay - b.dueDay || a.name.localeCompare(b.name));
 
 export const movements = (state, ym, kind) => state.movs
@@ -49,7 +74,7 @@ export function summary(state, ym, now = new Date()) {
   const today = dateOf(now), cur = ymOf(now), dim = daysIn(ym);
   const when = ym === cur ? 'now' : ym < cur ? 'past' : 'future';
   const day = when === 'now' ? now.getDate() : when === 'past' ? dim : 0;
-  const fixed = recurring(state, ym, 'fijo'), incomes = recurring(state, ym, 'ingreso');
+  const fixed = recurring(state, ym, 'fijo', cur), incomes = recurring(state, ym, 'ingreso', cur);
   const extra = movements(state, ym, 'ingreso'), spends = movements(state, ym, 'gasto');
 
   const income = sum(incomes) + sum(extra);
@@ -61,6 +86,11 @@ export function summary(state, ym, now = new Date()) {
   const daysLeft = when === 'now' ? dim - day + 1 : when === 'future' ? dim : 0;
   const perDay = daysLeft && left > 0 ? Math.floor(left / daysLeft) : 0;
 
+  // Límite de hoy: se fija con lo que había al empezar el día, así no se estira mientras gastas
+  const spentToday = when === 'now' ? sum(spends.filter(x => x.date === today && !x.debt)) : 0;
+  const limit = when === 'now' ? Math.max(0, Math.floor((left + spentToday) / daysLeft)) : 0;
+  const tomorrow = when === 'now' && daysLeft > 1 ? Math.max(0, Math.floor(left / (daysLeft - 1))) : 0;
+
   const perDate = Array(dim).fill(0);
   for (const s of spends) perDate[Number(s.date.slice(8)) - 1] += s.cents;
   let acc = 0;
@@ -68,7 +98,7 @@ export function summary(state, ym, now = new Date()) {
   const spentToDate = day ? free - series[day - 1] : 0;
   const pace = Math.round(free * day / dim) - spentToDate; // > 0: gastas más lento que un ritmo parejo
 
-  return { ym, when, day, dim, income, fixedTotal, spent, free, left, perDay, daysLeft, pendingIncome, pendingFixed, series, pace, fixed, incomes, extra, spends };
+  return { ym, when, day, dim, income, fixedTotal, spent, free, left, perDay, daysLeft, limit, spentToday, todayFree: limit - spentToday, tomorrow, pendingIncome, pendingFixed, series, pace, fixed, incomes, extra, spends };
 }
 
 export function byCategory(list) {
@@ -97,10 +127,12 @@ export function normalize(raw) {
       amounts: ok(Array.isArray(r.amounts), r.amounts).map(a => ({ from: ok(YM.test(a.from), a.from), cents: cents(a.cents) })),
       only: Object.fromEntries(Object.entries(r.only || {}).map(([k, v]) => [ok(YM.test(k), k), cents(v)])),
       done: Object.fromEntries(Object.entries(r.done || {}).filter(([, v]) => v).map(([k]) => [ok(YM.test(k), k), true])),
+      ...(r.debt == null ? {} : { debt: cents(r.debt) }),
     })),
     movs: raw.movs.map(m => ({
       id: ok(ID.test(m.id), m.id), kind: kind(m.kind, ['gasto', 'ingreso']), name: text(m.name), cat: text(m.cat),
       date: ok(DT.test(m.date), m.date), cents: cents(m.cents), at: Number(m.at) || 0,
+      ...(m.debt == null ? {} : { debt: ok(ID.test(m.debt), m.debt) }),
     })),
   };
 }

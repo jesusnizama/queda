@@ -1,4 +1,4 @@
-# Queda
+# Finan
 
 App web instalable para saber cuánta plata queda de verdad en el mes. Los datos se guardan solo en el dispositivo.
 

@@ -80,6 +80,8 @@ export function react(what) {
     pagado: () => { up(380); setFace('feliz', 1300); },
     quitar: () => { sq(4); setFace('preocupado', 1000); },
     deshacer: () => { setFace('sorpresa', 600); if (!reduced) S.yaw.to -= Math.PI * 2; },
+    deuda: () => { S.pitch.v += 6; sq(3); setFace('serio', 900); },
+    alto: () => { S.yaw.v += 11; sq(3); setFace('serio', 1600); setLook('mal', 2200); },
     cambia: () => { S.yaw.v += 3; sq(-1.4); },
     toque: () => { up(300); sq(6); setFace('feliz', 1200); S.roll.v += (Math.random() - .5) * 14; },
   })[what]?.();

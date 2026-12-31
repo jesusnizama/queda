@@ -11,7 +11,7 @@ void main(){
   if(p.z>=0.){ float w=length(g-p.xy)-p.z*620., e=exp(-w*w/2600.)*exp(-p.z*1.9); c+=pc*e*1.15; s+=e*1.7; }
   float k=1.-smoothstep(s-.5/z,s+.7/z,length(q-g)); gl_FragColor=vec4(vec3(.012,.013,.016)+c*k,1.);
 }`;
-const COLORS = { gasto: [1, .16, .12], fijo: [.22, .36, 1], ingreso: [.55, 1, .50], neutro: [.8, .86, 1] };
+const COLORS = { gasto: [1, .16, .12], fijo: [.22, .36, 1], ingreso: [.55, 1, .50], deuda: [1, .62, .18], neutro: [.8, .86, 1] };
 let pulse = null, wake = () => {}, fx = 0, fy = 0, fz = 0, fto = 0;
 export const ping = (x, y, kind = 'neutro') => { if (reduced) return; pulse = { x, y, c: COLORS[kind], at: performance.now() }; wake(); };
 export function startSky(cv) {

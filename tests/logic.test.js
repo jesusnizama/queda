@@ -54,3 +54,32 @@ test('la copia se restaura igual y rechaza basura', () => {
   assert.throws(() => L.normalize({ v: 1, rec: [], movs: [{ ...s.movs[0], id: '"><img>' }] }));
   assert.throws(() => L.normalize({}));
 });
+
+test('la deuda baja con cuotas pagadas y abonos, y termina sola', () => {
+  const s = L.emptyState(), d = rec({ kind: 'fijo', cents: 30000, start: '2026-05', debt: 100000, amounts: [{ from: '2026-05', cents: 30000 }] }); s.rec = [d];
+  d.done['2026-05'] = true;
+  s.movs = [{ ...mov('2026-06-03', 20000), debt: d.id }];
+  const i = L.debtInfo(s, d, '2026-06');
+  assert.deepEqual([i.paid, i.left, i.months, i.next, i.end], [50000, 50000, 2, '2026-06', '2026-07']);
+  const pay = m => L.recurring(s, m, 'fijo', '2026-06').map(x => x.cents);
+  assert.deepEqual([pay('2026-06'), pay('2026-07'), pay('2026-08')], [[30000], [20000], []]);
+});
+test('una cuota pasada sin pagar no baja el saldo', () => {
+  const s = L.emptyState(), d = rec({ kind: 'fijo', cents: 30000, start: '2026-04', debt: 60000 }); s.rec = [d];
+  assert.equal(L.debtInfo(s, d, '2026-06').left, 60000);
+  assert.equal(L.debtPayment(s, d, '2026-07', '2026-06'), 30000);
+  assert.equal(L.debtPayment(s, d, '2026-08', '2026-06'), 0);
+});
+test('el límite de hoy no se estira al gastar y castiga los días siguientes', () => {
+  const s = L.emptyState(); s.rec = [rec({ kind: 'ingreso', cents: 210000 })];
+  let r = L.summary(s, '2026-06', now);
+  assert.deepEqual([r.limit, r.todayFree], [10000, 10000]);
+  s.movs = [mov('2026-06-10', 4000)]; r = L.summary(s, '2026-06', now);
+  assert.deepEqual([r.limit, r.todayFree], [10000, 6000]);
+  s.movs = [mov('2026-06-10', 50000)]; r = L.summary(s, '2026-06', now);
+  assert.deepEqual([r.limit, r.todayFree, r.tomorrow], [10000, -40000, 8000]);
+});
+test('la copia conserva deudas y abonos', () => {
+  const s = L.emptyState(), d = rec({ kind: 'fijo', cents: 1, debt: 500 }); s.rec = [d]; s.movs = [{ ...mov('2026-06-01', 5), debt: d.id }];
+  assert.deepEqual(L.normalize(JSON.parse(JSON.stringify(s))), s);
+});

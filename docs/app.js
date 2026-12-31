@@ -37,10 +37,12 @@ const P = {
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 const CATS = {
-  gasto: [['comida', 'Comida', 'food'], ['mercado', 'Mercado', 'cart'], ['transporte', 'Transporte', 'bus'], ['salidas', 'Salidas', 'glass'], ['compras', 'Compras', 'bag'], ['salud', 'Salud', 'heart'], ['casa', 'Casa', 'home'], ['otros', 'Otros', 'dots']],
-  fijo: [['vivienda', 'Alquiler', 'home'], ['servicios', 'Luz y agua', 'bolt'], ['internet', 'Internet y celular', 'wifi'], ['suscripciones', 'Suscripción', 'play'], ['deudas', 'Cuota o deuda', 'card'], ['educacion', 'Educación', 'book'], ['seguro', 'Seguro', 'shield'], ['ahorro', 'Ahorro', 'pig'], ['otros', 'Otro', 'dots']],
+  gasto: [['comida', 'Comida', 'food'], ['mercado', 'Mercado', 'cart'], ['transporte', 'Transporte', 'bus'], ['salidas', 'Salidas', 'glass'], ['compras', 'Compras', 'bag'], ['salud', 'Salud', 'heart'], ['casa', 'Casa', 'home'], ['otros', 'Otros', 'dots'], ['abono', 'Abono a deuda', 'card']],
+  fijo: [['vivienda', 'Alquiler', 'home'], ['servicios', 'Luz y agua', 'bolt'], ['internet', 'Internet y celular', 'wifi'], ['suscripciones', 'Suscripción', 'play'], ['deudas', 'Deuda', 'card'], ['educacion', 'Educación', 'book'], ['seguro', 'Seguro', 'shield'], ['ahorro', 'Ahorro', 'pig'], ['otros', 'Otro', 'dots']],
   ingreso: [['sueldo', 'Sueldo', 'work'], ['freelance', 'Freelance', 'pen'], ['negocio', 'Negocio', 'shop'], ['otros', 'Otro', 'dots']],
 };
+CATS.deuda = [['deudas', 'Deuda', 'card']];
+const HIDDEN = ['abono', 'deudas']; // se asignan solas, no se eligen
 const catOf = (kind, id) => CATS[kind].find(c => c[0] === id) || CATS[kind].at(-1);
 const CUR = { PEN: ['S/', 'Soles'], USD: ['$', 'Dólares'], EUR: ['€', 'Euros'], MXN: ['MX$', 'Pesos mexicanos'] };
 
@@ -92,7 +94,7 @@ const topbar = () => `<div class="bar">
 function recRow(r) {
   const c = catOf(r.kind, r.cat), inc = r.kind === 'ingreso';
   const late = !r.isDone && (ym < L.ymOf(now) || (ym === L.ymOf(now) && r.dueDay < now.getDate()));
-  const sub = r.isDone ? (inc ? 'Recibido' : 'Pagado') : late ? `${inc ? 'Se esperaba' : 'Venció'} el ${r.dueDay}` : `${inc ? 'Llega' : 'Vence'} el ${r.dueDay}`;
+  const sub = (r.debt != null ? 'Cuota · ' : '') + (r.isDone ? (inc ? 'Recibido' : 'Pagado') : late ? `${inc ? 'Se esperaba' : 'Venció'} el ${r.dueDay}` : `${inc ? 'Llega' : 'Vence'} el ${r.dueDay}`);
   return `<div class="row ${r.isDone ? 'done' : ''} ${justDone === r.id ? 'just' : ''}"><button class="main" data-act="editrec" data-id="${r.id}"><span class="ico">${ic(c[2])}</span><span class="t"><span>${esc(r.name)}</span><small class="${late && !inc ? 'late' : ''}">${sub}</small></span><span class="num">${money(r.cents)}</span></button>
   <button class="check" role="checkbox" aria-checked="${r.isDone}" aria-label="${esc(r.name)}: ${inc ? 'recibido' : 'pagado'}" data-act="done" data-id="${r.id}"><span>${ic('check')}</span></button></div>`;
 }
@@ -110,7 +112,7 @@ function home(s) {
   let line;
   if (s.left < 0) line = s.when === 'past' ? 'Gastaste más de lo que entró.' : 'Ya comprometiste más de lo que entra este mes.';
   else if (s.when === 'past') line = `Así cerraste ${last}.`;
-  else if (s.when === 'now') line = s.daysLeft === 1 ? 'Hoy es el último día del mes.' : `Puedes gastar <b>${money(s.perDay)}</b> por día hasta el ${s.dim}.`;
+  else if (s.when === 'now') line = s.daysLeft === 1 ? 'Hoy es el último día del mes.' : `Para ${s.daysLeft} días, hasta el ${s.dim}.`;
   else line = `Cálculo para ${last} con lo que ya tienes anotado.`;
   const pend = s.fixed.filter(x => !x.isDone);
   const pays = pend.length ? `<section class="card"><header><h2>Por pagar</h2><button class="link" data-act="tab" data-t="fijos">Ver fijos</button></header>${pend.slice(0, 4).map(recRow).join('')}</section>` : '';
@@ -119,7 +121,7 @@ function home(s) {
   const steps = !s.income || !s.fixedTotal ? guideCard(s) : '';
   return `${topbar()}
   <section class="slab"><i class="pet-slot" data-size="120"></i>
-    <h1>${s.when === 'past' ? 'Te quedó' : 'Te queda de verdad'}</h1>${big(s.left)}<p>${line}</p>
+    <h1>${s.when === 'past' ? 'Te quedó' : 'Te queda de verdad'}</h1>${big(s.left)}<p>${line}</p>${s.when === 'now' && s.income ? today(s) : ''}
     ${s.free > 0 ? field(s) : ''}</section>
   ${steps}
   <section class="tiles">
@@ -128,12 +130,18 @@ function home(s) {
     ${tile('Gastado', s.spends.length === 1 ? '1 gasto' : `${s.spends.length} gastos`, s.spent, 'gastos', 'gasto')}
   </section>${pays}${recent}`;
 }
+// Cuánto queda del límite de hoy
+function today(s) {
+  const f = s.todayFree, t = s.limit <= 0 ? 'Hoy no puedes gastar' : f < 0 ? 'Hoy te pasaste por' : s.spentToday ? 'Hoy te quedan' : 'Hoy puedes gastar';
+  const pct = s.limit > 0 ? Math.max(0, Math.min(1, f / s.limit)) * 100 : 0;
+  return `<div class="today ${f < 0 || s.limit <= 0 ? 'over' : ''}"><div><span>${t}</span><b class="num">${money(Math.abs(s.limit <= 0 ? 0 : f))}</b></div><div class="meter"><i style="width:${pct}%"></i></div></div>`;
+}
 function guideCard(s) {
   const st = [[s.income, 'Lo que te entra', 'Tu sueldo u otros ingresos', 'ingreso'], [s.fixedTotal, 'Tus gastos fijos', 'Alquiler, luz, internet, cuotas', 'fijo'], [s.spent, 'Tu primer gasto', 'Lo del día a día', 'gasto']];
   const next = st.findIndex(x => !x[0]);
   return `<section class="card" style="padding-block:4px">${st.map((x, i) => `<button class="step ${x[0] ? 'ok' : i === next ? 'next' : ''}" data-act="add" data-k="${x[3]}"><span class="n">${x[0] ? ic('check') : i + 1}</span><span class="t">${x[1]}<small>${x[2]}</small></span>${ic('plus')}</button>`).join('')}</section>`;
 }
-const guide = s => `${topbar()}<section class="slab"><i class="pet-slot" data-size="132"></i><h1>Te queda de verdad</h1>${big(0)}<p>Hola. Dime cuánto te entra y empezamos.</p></section>${guideCard(s)}<p class="note" style="text-align:center">Tus datos se guardan solo en este dispositivo.</p>`;
+const guide = s => `${topbar()}<section class="slab"><i class="pet-slot" data-size="132"></i><h1>Te queda de verdad</h1>${big(0)}</section>${guideCard(s)}<p class="note" style="text-align:center">Tus datos se guardan solo en este dispositivo.</p>`;
 
 function field(s) {
   const x = d => ((d - .5) / s.dim * 100).toFixed(2);
@@ -172,14 +180,25 @@ function spendScreen(s) {
   <section class="card">${Object.entries(by).map(([d, l]) => `<div class="dayh"><span>${dayLabel(d)}</span><span class="num">${money(L.sum(l))}</span></div>${l.map(m => movRow(m)).join('')}`).join('')}</section>`;
 }
 
+const monthYear = m => `${mes(m)} de ${m.slice(0, 4)}`;
+function debtScreen() {
+  const list = L.debts(state).map(r => ({ r, i: L.debtInfo(state, r, L.ymOf(now)) })).sort((a, b) => !a.i.left - !b.i.left || a.i.left - b.i.left);
+  if (!list.length) return `${topbar()}${head('', 'Deudas')}<section class="card empty"><p>Anota cuánto debes y cuánto pagas al mes. La cuota se descuenta sola de lo que te queda, y verás en qué mes terminas.</p><button class="btn fit" data-act="add" data-k="deuda">Agregar deuda</button></section>`;
+  const open = list.filter(x => x.i.left), owe = L.sum(open, x => x.i.left), last = open.some(x => !x.i.end) ? null : open.map(x => x.i.end).sort().at(-1);
+  const card = ({ r, i }) => `<section class="card debt"><button class="main" data-act="editrec" data-id="${r.id}"><span class="t"><span>${esc(r.name)}</span><small>${i.left ? `Cuota de ${money(Math.min(i.quota, i.left))} · próxima el ${Math.min(r.day, L.daysIn(i.next))} de ${mes(i.next)}` : 'Terminaste de pagarla'}</small></span><span class="num">${money(i.left)}</span></button>
+    <div class="meter"><i style="width:${i.total ? i.paid / i.total * 100 : 100}%"></i></div>
+    <div class="foot"><span>Pagado ${money(i.paid)} de ${money(i.total)}${i.end ? `<br>Terminas en ${monthYear(i.end)}` : ''}</span>${i.left ? `<button class="mini" data-act="abono" data-id="${r.id}">Abonar</button>` : ic('check')}</div></section>`;
+  return `${topbar()}${head('', 'Deudas', `${big(owe)}<p>${owe ? last ? `Terminas en ${monthYear(last)}` : 'Es lo que debes en total' : 'No debes nada'}</p>`)}${list.map(card).join('')}<button class="btn alt" data-act="add" data-k="deuda">Agregar deuda</button>`;
+}
+
 let cur;
-const TABS = [['inicio', 'home', 'Inicio'], ['fijos', 'pin', 'Fijos'], null, ['gastos', 'list', 'Gastos'], ['ingresos', 'down', 'Ingresos']];
-const tabX = id => TABS.findIndex(t => t && t[0] === id);
+const TABS = [['inicio', 'home', 'Inicio'], ['fijos', 'pin', 'Fijos'], null, ['gastos', 'list', 'Gastos'], ['deudas', 'card', 'Deudas']];
+const tabX = id => id === 'ingresos' ? .5 : TABS.findIndex(t => t && t[0] === id);
 function drawNav() {
   $('#nav').innerHTML = '<i class="pill"></i>' + TABS.map(t => t ? `<button class="tab" data-act="tab" data-t="${t[0]}">${ic(t[1])}${t[2]}</button>` : `<button class="plus" data-act="add" aria-label="Anotar">${ic('plus')}</button>`).join('');
 }
 function syncNav() {
-  const on = $(`#nav [data-t=${tab}]`);
+  const on = $(`#nav [data-t=${tab === 'ingresos' ? 'inicio' : tab}]`); // Ingresos cuelga de Inicio
   document.querySelectorAll('#nav .tab').forEach(b => b === on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   $('#nav .pill').style.cssText = `width:${on.offsetWidth}px;transform:translateX(${on.offsetLeft}px)`;
 }
@@ -189,9 +208,9 @@ function render(dir = null) {
   cur = L.summary(state, ym, now);
   const el = $('#screen');
   el.className = dir == null ? '' : 'enter'; el.style.setProperty('--dir', dir || 0);
-  el.innerHTML = tab === 'inicio' ? home(cur) : tab === 'fijos' ? recScreen(cur, 'fijo') : tab === 'ingresos' ? recScreen(cur, 'ingreso') : spendScreen(cur);
+  el.innerHTML = tab === 'inicio' ? home(cur) : tab === 'fijos' ? recScreen(cur, 'fijo') : tab === 'ingresos' ? recScreen(cur, 'ingreso') : tab === 'deudas' ? debtScreen() : spendScreen(cur);
   document.body.dataset.tab = tab; justDone = null;
-  mood(!cur.income && !cur.fixedTotal && !cur.spent ? 'nuevo' : cur.left < 0 ? 'mal' : cur.when === 'now' && cur.daysLeft > 1 && cur.pace < 0 ? 'justo' : 'bien'); hush(state.hide);
+  mood(!cur.income && !cur.fixedTotal && !cur.spent ? 'nuevo' : cur.left < 0 ? 'mal' : cur.when === 'now' && cur.income && (cur.todayFree < 0 || (cur.daysLeft > 1 && cur.pace < 0)) ? 'justo' : 'bien'); hush(state.hide);
   syncNav(); fit(el); spin(el);
   if ($('#dots')) mountField($('#dots'), cur, {
     enter: dir != null,
@@ -204,18 +223,19 @@ function render(dir = null) {
 const sheet = $('#sheet');
 function openForm(kind, item) {
   endClose();
-  const isRec = item && 'amounts' in item, today = L.dateOf(now);
+  const isRec = item && 'amounts' in item, info = item?.debt != null && isRec ? L.debtInfo(state, item, L.ymOf(now)) : null, today = L.dateOf(now);
   form = {
     kind, id: item?.id || null, wasRec: !!isRec, repeat: item ? isRec : true,
-    amt: item ? centsToStr(isRec ? L.amountFor(item, ym) : item.cents) : '', fresh: !!item,
+    amt: item ? centsToStr(info ? info.left : isRec ? L.amountFor(item, ym) : item.cents) : '', fresh: !!item,
     cat: item?.cat || CATS[kind][0][0], name: item && item.name !== catOf(kind, item.cat)[1] ? item.name : '',
     day: isRec ? item.day : ym === L.ymOf(now) ? now.getDate() : 1,
-    date: item?.date || (ym === L.ymOf(now) ? today : `${ym}-01`), only: isRec ? item.only[ym] != null : false,
+    date: item?.date || (ym === L.ymOf(now) ? today : `${ym}-01`), only: isRec && !info ? item.only[ym] != null : false,
+    quota: info ? centsToStr(info.quota) : '', debt: isRec ? null : item?.debt || null,
   };
   seg0 = SEG.findIndex(x => x[0] === kind); drawForm(); showSheet();
 }
 const centsToStr = c => c % 100 ? (c / 100).toFixed(2) : String(c / 100);
-const SEG = [['gasto', 'Gasto'], ['fijo', 'Fijo'], ['ingreso', 'Ingreso']];
+const SEG = [['gasto', 'Gasto'], ['fijo', 'Fijo'], ['ingreso', 'Ingreso'], ['deuda', 'Deuda']];
 let seg0 = 0;
 const amountHtml = () => {
   const [i, d] = form.amt.split('.'), zero = !L.toCents(form.amt), n = i || '0';
@@ -248,24 +268,41 @@ const dragEnd = e => {
   sheet.style.transform = ''; if (!reduced) sheet.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 380, easing: SNAP });
 };
 sheet.addEventListener('pointerup', dragEnd); sheet.addEventListener('pointercancel', dragEnd);
+const ready = () => L.toCents(form.amt) > 0 && (form.kind !== 'deuda' || L.toCents(form.quota) > 0);
+// Aviso en vivo: qué pasa con tu plata si anotas esto
+let over = false;
+function hint() {
+  const el = $('#hint'); if (!el) return;
+  const g = ready() ? check() : null, was = over; let t = '';
+  over = !!g?.over;
+  if (g && !g.free) t = g.over ? (g.day ? `Te pasas de hoy por ${money(g.by)}` : `No alcanza: te faltarían ${money(g.by)}`) : g.day ? `Hoy te quedarían ${money(g.after.todayFree)}` : `Te quedarían ${money(g.after.left)} en ${mes(g.m)}`;
+  else if (form.kind === 'deuda') t = 'Pon el total que te falta pagar, con intereses';
+  else if (form.kind === 'gasto' && !form.debt && cur.when === 'now' && cur.income) t = cur.todayFree > 0 ? `Hoy puedes gastar ${money(cur.todayFree)}` : 'Ya usaste todo lo de hoy';
+  el.textContent = t; el.classList.toggle('bad', over);
+  if (over && !was) react('alto');
+}
 function drawForm() {
-  const f = form, inc = f.kind === 'ingreso', rec = f.kind === 'fijo' || (inc && f.repeat);
+  const f = form, inc = f.kind === 'ingreso', owe = f.kind === 'deuda', rec = owe || f.kind === 'fijo' || (inc && f.repeat);
   const si = SEG.findIndex(x => x[0] === f.kind);
-  const head = f.id ? `<h2>${f.kind === 'fijo' ? 'Editar gasto fijo' : inc ? 'Editar ingreso' : 'Editar gasto'}</h2>`
+  const target = f.debt && state.rec.find(x => x.id === f.debt);
+  const head = f.debt ? `<h2>Abono${target ? ` a ${esc(target.name)}` : ''}</h2>` : f.id ? `<h2>${owe ? 'Editar deuda' : f.kind === 'fijo' ? 'Editar gasto fijo' : inc ? 'Editar ingreso' : 'Editar gasto'}</h2>`
     : `<div class="seg"><i style="transform:translateX(${si * 100}%)"></i>${SEG.map(([k, l]) => `<button data-act="kind" data-k="${k}" aria-pressed="${f.kind === k}">${l}</button>`).join('')}</div>`;
   const sl = sheet.querySelector('.chips')?.scrollLeft || 0;
   sheet.dataset.kind = f.kind;
   sheet.innerHTML = `<div class="sheet" aria-label="Anotar"><i class="grab"></i>
     <div class="bar">${head}<button class="round glass" data-act="close" aria-label="Cerrar">${ic('x')}</button></div>
     <div class="amount" id="amt" aria-live="polite">${amountHtml()}</div>
-    <div class="chips">${CATS[f.kind].map(([id, l, i]) => `<button class="chip" data-act="cat" data-c="${id}" aria-pressed="${f.cat === id}">${ic(i)}${l}</button>`).join('')}</div>
-    <div class="fields"><label><span>Nombre</span><input id="fname" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="${esc(catOf(f.kind, f.cat)[1])}" value="${esc(f.name)}"></label>
-      ${rec ? `<label><span>${inc ? 'Llega el día' : 'Vence el día'}</span><input id="fday" type="number" inputmode="numeric" min="1" max="31" value="${f.day}"></label>` : `<label><span>Fecha</span><input id="fdate" type="date" value="${f.date}"></label>`}</div>
+    <p class="hint" id="hint"></p>
+    ${owe || f.debt ? '' : `<div class="chips">${CATS[f.kind].filter(([id]) => !HIDDEN.includes(id) || f.cat === id).map(([id, l, i]) => `<button class="chip" data-act="cat" data-c="${id}" aria-pressed="${f.cat === id}">${ic(i)}${l}</button>`).join('')}</div>`}
+    <div class="fields ${owe ? 'three' : ''}"><label><span>Nombre</span><input id="fname" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="${owe ? 'Tarjeta, préstamo…' : esc(catOf(f.kind, f.cat)[1])}" value="${esc(f.name)}"></label>
+      ${owe ? `<label><span>Cuota al mes</span><input id="fquota" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${esc(f.quota)}"></label>` : ''}${rec ? `<label><span>${inc ? 'Llega el día' : 'Vence el día'}</span><input id="fday" type="number" inputmode="numeric" min="1" max="31" value="${f.day}"></label>` : `<label><span>Fecha</span><input id="fdate" type="date" value="${f.date}"></label>`}</div>
     ${inc && !f.id ? `<button class="tog" role="switch" aria-checked="${f.repeat}" data-act="repeat">Se repite cada mes<i></i></button>` : ''}
-    ${f.id && f.wasRec ? `<button class="tog" role="switch" aria-checked="${f.only}" data-act="only">Cambiar el monto solo en ${mes(ym)}<i></i></button>` : ''}
+    ${f.id && f.wasRec && !owe ? `<button class="tog" role="switch" aria-checked="${f.only}" data-act="only">Cambiar el monto solo en ${mes(ym)}<i></i></button>` : ''}
     <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '.', 0].map(k => `<button data-act="key" data-v="${k}" ${k === '.' ? 'aria-label="Punto decimal"' : ''}>${k}</button>`).join('')}<button data-act="key" data-v="del" aria-label="Borrar">${ic('back')}</button></div>
-    <div class="${f.id ? 'two' : ''}">${f.id ? `<button class="del" data-act="remove" aria-label="Eliminar">${ic('trash')}</button>` : ''}<button class="btn" id="save" data-act="save" ${L.toCents(f.amt) ? '' : 'disabled'}>${f.id ? 'Guardar cambios' : 'Guardar'}</button></div></div>`;
-  sheet.querySelector('.chips').scrollLeft = sl; fit(sheet);
+    <div class="${f.id ? 'two' : ''}">${f.id ? `<button class="del" data-act="remove" aria-label="Eliminar">${ic('trash')}</button>` : ''}<button class="btn" id="save" data-act="save" ${ready() ? '' : 'disabled'}>${f.id ? 'Guardar cambios' : 'Guardar'}</button></div></div>`;
+  if (sheet.querySelector('.chips')) sheet.querySelector('.chips').scrollLeft = sl; fit(sheet); over = false; hint();
+  if ($('#fquota')) $('#fquota').oninput = () => { readForm(); $('#save').disabled = !ready(); hint(); };
+  if ($('#fdate')) $('#fdate').onchange = () => { readForm(); hint(); };
   from(sheet.querySelector('.seg > i'), 'transform', `translateX(${seg0 * 100}%)`, `translateX(${si * 100}%)`); seg0 = si;
 }
 function key(v) {
@@ -274,37 +311,87 @@ function key(v) {
   else if (v === '.') { if (!a.includes('.')) a = (a || '0') + '.'; }
   else { const [i, d] = a.split('.'); if (d != null ? d.length < 2 : i.length < 8) a = a === '0' ? v : a + v; }
   if (a === before && v !== 'del') { react('tope'); return shake($('#amt')); }
-  form.amt = a; typeInto($('#amt'), amountHtml(), v === 'del' ? -1 : 1); fit(sheet); react(v === 'del' ? 'borrar' : 'tecla');
-  $('#save').disabled = !L.toCents(a);
+  form.amt = a; typeInto($('#amt'), amountHtml(), v === 'del' ? -1 : 1); fit(sheet); react(v === 'del' ? 'borrar' : 'tecla'); hint();
+  $('#save').disabled = !ready();
 }
 function readForm() {
   if ($('#fname')) form.name = $('#fname').value.trim();
+  if ($('#fquota')) { const v = $('#fquota').value.replace(',', '.').replace(/[^\d.]/g, ''); form.quota = /^\d{0,8}(\.\d*)?$/.test(v) ? v : ''; }
   if ($('#fday')) form.day = Math.min(31, Math.max(1, parseInt($('#fday').value, 10) || 1));
   if ($('#fdate')?.value) form.date = $('#fdate').value;
 }
-function saveForm() {
-  readForm();
-  const f = form, cents = L.toCents(f.amt); if (!cents) return;
+// Aplica el formulario sobre un estado (el real o uno de prueba) y devuelve el mes afectado
+function applyForm(st) {
+  const f = form, cents = L.toCents(f.amt), owe = f.kind === 'deuda';
   const name = f.name || catOf(f.kind, f.cat)[1], id = crypto.randomUUID?.() || 'i' + Date.now() + Math.random().toString(36).slice(2);
-  const rec = f.kind === 'fijo' || (f.kind === 'ingreso' && f.repeat);
-  snap();
-  if (rec) {
+  if (owe) {
+    const quota = L.toCents(f.quota), here = L.ymOf(now);
     if (f.id) {
-      const r = state.rec.find(x => x.id === f.id);
+      const r = st.rec.find(x => x.id === f.id), paid = L.debtInfo(st, r, here).paid, m = r.start > here ? r.start : here;
+      Object.assign(r, { name, day: f.day, debt: cents + paid });
+      if (quota !== L.amountFor(r, m)) L.setAmount(r, m, quota, false);
+      return m;
+    }
+    // si el día de este mes ya pasó, la primera cuota es el mes siguiente
+    const start = ym === here && f.day < now.getDate() ? L.addMonths(ym, 1) : ym;
+    st.rec.push({ id, kind: 'fijo', name, cat: 'deudas', day: f.day, start, end: null, amounts: [{ from: start, cents: quota }], only: {}, done: {}, debt: cents });
+    return start;
+  }
+  if (f.kind === 'fijo' || (f.kind === 'ingreso' && f.repeat)) {
+    if (f.id) {
+      const r = st.rec.find(x => x.id === f.id);
       Object.assign(r, { name, cat: f.cat, day: f.day });
       if (cents !== L.amountFor(r, ym) || f.only !== (r.only[ym] != null)) L.setAmount(r, ym, cents, f.only);
-    } else state.rec.push({ id, kind: f.kind, name, cat: f.cat, day: f.day, start: ym, end: null, amounts: [{ from: ym, cents }], only: {}, done: {} });
-  } else {
-    if (f.id) Object.assign(state.movs.find(x => x.id === f.id), { name, cat: f.cat, date: f.date, cents });
-    else state.movs.push({ id, kind: f.kind, name, cat: f.cat, date: f.date, cents, at: Date.now() });
-    ym = f.date.slice(0, 7); // muestra el mes donde quedó anotado
+    } else st.rec.push({ id, kind: f.kind, name, cat: f.cat, day: f.day, start: ym, end: null, amounts: [{ from: ym, cents }], only: {}, done: {} });
+    return ym;
   }
-  closeSheet(); commit(); pulse(f.kind); react(f.kind === 'ingreso' ? 'entra' : f.kind); toast('Guardado', true);
+  if (f.id) Object.assign(st.movs.find(x => x.id === f.id), { name, cat: f.cat, date: f.date, cents });
+  else st.movs.push({ id, kind: f.kind, name, cat: f.cat, date: f.date, cents, at: Date.now(), ...(f.debt ? { debt: f.debt } : {}) });
+  return f.date.slice(0, 7);
+}
+// Modo rígido: simula el cambio y dice si alcanza. Los gastos de hoy se miden contra el límite de hoy; lo demás, contra el mes.
+function check() {
+  if (form.kind === 'ingreso') return null;
+  const st = structuredClone(state), m = applyForm(st), before = L.summary(state, m, now), after = L.summary(st, m, now);
+  const g = { m, before, after, free: !before.income }; // sin ingresos anotados no hay contra qué medir
+  if (g.free || after.left >= before.left) return g;
+  g.day = form.kind === 'gasto' && !form.debt && form.date === L.dateOf(now) && after.left >= 0;
+  g.by = g.day ? -after.todayFree : -after.left; g.over = g.by > 0;
+  return g;
+}
+function saveForm() {
+  readForm(); if (!ready()) return;
+  const g = check(); if (g?.over) return drawStop(g);
+  store();
+}
+function store() {
+  const f = form; snap(); const m = applyForm(state);
+  if (f.kind !== 'deuda') ym = m; // muestra el mes donde quedó anotado
+  else if (tab !== 'deudas') { tab = 'deudas'; render(1); }
+  const forced = over; closeSheet(); commit(); pulse(f.kind);
+  react(f.kind === 'ingreso' ? 'entra' : f.debt ? 'pagado' : forced ? 'quitar' : f.kind); toast('Guardado', true);
+}
+function drawStop(g) {
+  const buy = form.kind === 'gasto', b = g.before, a = g.after;
+  const why = g.day ? (b.todayFree > 0 ? `Hoy te quedan ${money(b.todayFree)}. Con esto te pasas por ${money(g.by)}.` : `Ya usaste todo lo de hoy. Con esto te pasas por ${money(g.by)}.`)
+    : b.left > 0 ? `Te quedan ${money(b.left)} en ${mes(g.m)}. Con esto te faltarían ${money(g.by)}.` : `Ya no te queda plata libre en ${mes(g.m)}. Con esto te faltarían ${money(g.by)}.`;
+  const cost = g.day && b.daysLeft > 1 ? `Si lo anotas, desde mañana tu límite baja de ${money(b.tomorrow)} a ${money(a.tomorrow)} por día.` : '';
+  over = true; react('alto');
+  sheet.innerHTML = `<div class="sheet stop" aria-label="No te alcanza"><i class="grab"></i><h2>${g.day ? 'Te pasas de hoy' : 'No te alcanza'}</h2><div class="amount">${amountHtml()}</div>
+    <p>${why}</p>${cost ? `<p class="note">${cost}</p>` : ''}
+    <button class="btn" data-act="skip">${buy ? 'No lo gasto' : 'No lo tomo'}</button><button class="btn alt" data-act="edit">Cambiar monto</button>
+    <button class="hold" data-act="force"><i></i><span>${buy ? 'Ya lo pagué: mantén presionado' : 'Anotar igual: mantén presionado'}</span></button></div>`;
+  fit(sheet); if (!reduced) sheet.firstElementChild.animate([{ transform: 'translateX(-10px)' }, { transform: 'translateX(9px)' }, { transform: 'translateX(-5px)' }, { transform: 'none' }], { duration: 340 });
+  const h = sheet.querySelector('.hold'); let t;
+  const stop = () => { clearTimeout(t); h.classList.remove('on'); };
+  h.onpointerdown = () => { h.classList.add('on'); t = setTimeout(() => { stop(); store(); }, 1500); };
+  h.onpointerup = h.onpointerleave = h.onpointercancel = stop; h.oncontextmenu = e => e.preventDefault();
+  h.onkeydown = e => { if (e.key === 'Enter' && !e.repeat) store(); };
 }
 function removeForm() {
   snap();
-  if (form.wasRec) L.stopRecurring(state, form.id, ym); else state.movs = state.movs.filter(x => x.id !== form.id);
-  closeSheet(); commit(); react('quitar'); toast(form.wasRec ? `Eliminado desde ${mes(ym)}` : 'Eliminado', true);
+  if (form.wasRec) L.stopRecurring(state, form.id, form.kind === 'deuda' ? L.ymOf(now) : ym); else state.movs = state.movs.filter(x => x.id !== form.id);
+  closeSheet(); commit(); react('quitar'); toast(form.wasRec && form.kind !== 'deuda' ? `Eliminado desde ${mes(ym)}` : 'Eliminado', true);
 }
 
 const pulse = k => { const a = petAt(); ping(a ? a.x : innerWidth / 2, a ? a.y : 160, k); };
@@ -317,24 +404,27 @@ function openSettings() {
   <p class="note">Moneda. Cambia solo el símbolo, no convierte los montos.</p>
   <div class="chips">${Object.entries(CUR).map(([k, v]) => `<button class="chip" style="padding-left:15px" data-act="currency" data-c="${k}" aria-pressed="${state.currency === k}">${v[0]} ${v[1]}</button>`).join('')}</div>
   <section class="card" style="padding-block:4px">
-    <button class="opt" data-act="export"><span>Guardar una copia<small>Un archivo para Archivos o iCloud</small></span>${ic('down')}</button>
+    <button class="opt" data-act="export"><span>Guardar una copia<small>${copyAge()}</small></span>${ic('down')}</button>
     <button class="opt" data-act="import"><span>Restaurar una copia<small>Reemplaza lo que hay ahora</small></span>${ic('right')}</button></section>
-  <p class="note">Todo se guarda solo en este iPhone. Si borras la app de tu pantalla de inicio, se borran los datos: guarda una copia de vez en cuando.</p></div>`;
+  <p class="note">Todo se guarda solo en este iPhone. Si borras el ícono o cambias de teléfono, se pierde: guarda una copia en iCloud de vez en cuando.</p></div>`;
   showSheet();
 }
+const COPY = 'finan-copia'; // cuándo se guardó la última copia
+const markCopy = () => localStorage.setItem(COPY, L.dateOf(new Date()));
+const copyAge = () => { const d = localStorage.getItem(COPY); if (!d) return 'Aún no guardas ninguna'; const n = Math.round((new Date(L.dateOf(now)) - new Date(d)) / 864e5); return n < 1 ? 'La última es de hoy' : n === 1 ? 'La última es de ayer' : `La última tiene ${n} días`; };
 async function exportCopy() {
-  const file = new File([JSON.stringify(state, null, 1)], `queda-${L.dateOf(new Date())}.json`, { type: 'application/json' });
+  const file = new File([JSON.stringify(state, null, 1)], `finan-${L.dateOf(new Date())}.json`, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') toast('No se pudo guardar la copia'); }
+    try { await navigator.share({ files: [file] }); markCopy(); toast('Copia guardada'); closeSheet(); } catch (e) { if (e.name !== 'AbortError') toast('No se pudo guardar la copia'); }
     return;
   }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); markCopy();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 $('#file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try { const s = L.normalize(JSON.parse(await f.text())); snap(); state = s; closeSheet(); commit(); toast('Copia restaurada', true); }
-  catch { closeSheet(); toast('Ese archivo no es una copia de Queda'); }
+  catch { closeSheet(); toast('Ese archivo no es una copia de Finan'); }
 };
 
 function toast(msg, undo) {
@@ -356,10 +446,13 @@ const acts = {
   today: () => { const m = L.ymOf(new Date()), dir = m < ym ? -1 : m > ym ? 1 : 0; ym = m; go(dir); },
   hide: () => { state.hide = !state.hide; commit(); },
   settings: openSettings, close: () => closeSheet(),
-  add: d => openForm(d.k || ({ fijos: 'fijo', ingresos: 'ingreso' }[tab] ?? 'gasto')),
-  editrec: d => { const r = state.rec.find(x => x.id === d.id); openForm(r.kind, r); },
+  add: d => openForm(d.k || ({ fijos: 'fijo', ingresos: 'ingreso', deudas: 'deuda' }[tab] ?? 'gasto')),
+  editrec: d => { const r = state.rec.find(x => x.id === d.id); openForm(r.debt != null ? 'deuda' : r.kind, r); },
   editmov: d => { const m = state.movs.find(x => x.id === d.id); openForm(m.kind, m); },
   done: d => { const r = state.rec.find(x => x.id === d.id), on = !r.done[ym]; snap(); if (on) r.done[ym] = true; else delete r.done[ym]; justDone = on ? r.id : null; commit(); if (on) { react(r.kind === 'ingreso' ? 'entra' : 'pagado'); pulse(r.kind); } if (on) toast(r.kind === 'ingreso' ? 'Recibido' : 'Pagado', true); },
+  abono: d => { openForm('gasto'); const r = state.rec.find(x => x.id === d.id); Object.assign(form, { debt: r.id, cat: 'abono', name: `Abono a ${r.name}`.slice(0, 60), date: L.dateOf(now) }); drawForm(); },
+  edit: () => drawForm(), force: () => {},
+  skip: () => { const n = form.kind === 'gasto' ? L.toCents(form.amt) : 0; closeSheet(); react('pagado'); toast(n ? `Bien. Te guardaste ${money(n)}` : 'Bien pensado'); },
   kind: d => { react('cambia'); readForm(); form.kind = d.k; form.cat = CATS[d.k][0][0]; drawForm(); },
   cat: d => { readForm(); form.cat = d.c; drawForm(); },
   repeat: () => toggle('repeat'), only: () => toggle('only'),
@@ -373,7 +466,7 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (b && !b.disabled) acts[b.dataset.act](b.dataset);
 });
 sheet.addEventListener('keydown', e => {
-  if (!form) return;
+  if (!form || !$('#amt')) return;
   if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') e.target.blur(); return; }
   if (/^[0-9.]$/.test(e.key)) key(e.key); else if (e.key === 'Backspace') key('del');
 });
