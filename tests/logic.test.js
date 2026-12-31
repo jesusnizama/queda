@@ -83,3 +83,11 @@ test('la copia conserva deudas y abonos', () => {
   const s = L.emptyState(), d = rec({ kind: 'fijo', cents: 1, debt: 500 }); s.rec = [d]; s.movs = [{ ...mov('2026-06-01', 5), debt: d.id }];
   assert.deepEqual(L.normalize(JSON.parse(JSON.stringify(s))), s);
 });
+
+test('el aviso diario dice el límite de hoy y lo que vence', () => {
+  const s = L.emptyState(); assert.match(L.notice(s, now).body, /Anota/);
+  s.rec = [rec({ kind: 'ingreso', cents: 210000 + 5000 }), rec({ kind: 'fijo', cents: 5000, day: 10, name: 'Luz' })];
+  assert.deepEqual(L.notice(s, now), { title: 'Hoy puedes gastar S/ 100.00', body: 'Te quedan S/ 2,100.00 hasta el 30. Hoy vence Luz (S/ 50.00).' });
+  s.hide = true; assert.doesNotMatch(JSON.stringify(L.notice(s, now)), /\d/); s.hide = false;
+  s.movs = [mov('2026-06-02', 300000)]; assert.deepEqual(L.notice(s, now).title, 'Hoy no gastes');
+});

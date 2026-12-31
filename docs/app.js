@@ -2,6 +2,7 @@ import * as L from './logic.js';
 import { reduced, SNAP, OUT, flash, reels, spin, typeInto, shake, from } from './motion.js';
 import { startSky, ping } from './sky.js';
 import { startPet, react, mood, hush, raise, petAt } from './pet.js';
+import * as avisos from './avisos.js';
 import { mountField } from './field.js';
 
 const KEY = 'queda';
@@ -56,7 +57,7 @@ function load() {
   catch { localStorage.setItem(KEY + '-danado', raw); return L.emptyState(); } // nunca se pisa lo ilegible
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+  try { const json = JSON.stringify(state); localStorage.setItem(KEY, json); avisos.mirror(json); return true; }
   catch { toast('No se pudo guardar. Revisa el espacio de tu iPhone.'); return false; }
 }
 const commit = () => { save(); render(); };
@@ -397,16 +398,32 @@ function removeForm() {
 const pulse = k => { const a = petAt(); ping(a ? a.x : innerWidth / 2, a ? a.y : 160, k); };
 
 /* ---------- Ajustes ---------- */
+const HOURS = Array.from({ length: 36 }, (_, i) => `${L.pad(6 + (i >> 1))}:${i % 2 ? '30' : '00'}`);
+function noticeCard() {
+  const c = avisos.current();
+  if (!avisos.supported()) return '<section class="card"><p class="note">Para recibir el aviso diario, abre Finan desde el ícono de tu pantalla de inicio.</p></section>';
+  return `<section class="card" style="padding-block:4px"><button class="tog" role="switch" aria-checked="${!!c}" data-act="notice"><span>Aviso diario<small>Cuánto puedes gastar hoy</small></span><i></i></button>
+    ${c ? `<label class="opt"><span>Hora</span><select id="hour">${HOURS.map(h => `<option ${h === c.time ? 'selected' : ''}>${h}</option>`).join('')}</select></label>` : ''}</section>`;
+}
+let busy = false;
+async function setNotice(run, done) {
+  if (busy) return; busy = true;
+  try { await run(); toast(done); }
+  catch (e) { toast(e.message === 'permiso' ? 'Activa los avisos de Finan en Ajustes del iPhone' : 'No se pudo activar el aviso. Revisa tu internet.'); }
+  finally { busy = false; if (sheet.open && !form && !closing) openSettings(); }
+}
 function openSettings() {
   endClose();
   form = null; sheet.dataset.kind = '';
   sheet.innerHTML = `<div class="sheet"><i class="grab"></i><div class="bar"><h2>Ajustes</h2><button class="round glass" data-act="close" aria-label="Cerrar">${ic('x')}</button></div>
   <p class="note">Moneda. Cambia solo el símbolo, no convierte los montos.</p>
   <div class="chips">${Object.entries(CUR).map(([k, v]) => `<button class="chip" style="padding-left:15px" data-act="currency" data-c="${k}" aria-pressed="${state.currency === k}">${v[0]} ${v[1]}</button>`).join('')}</div>
+  ${avisos.enabled() ? noticeCard() : ''}
   <section class="card" style="padding-block:4px">
     <button class="opt" data-act="export"><span>Guardar una copia<small>${copyAge()}</small></span>${ic('down')}</button>
     <button class="opt" data-act="import"><span>Restaurar una copia<small>Reemplaza lo que hay ahora</small></span>${ic('right')}</button></section>
   <p class="note">Todo se guarda solo en este iPhone. Si borras el ícono o cambias de teléfono, se pierde: guarda una copia en iCloud de vez en cuando.</p></div>`;
+  if ($('#hour')) $('#hour').onchange = e => setNotice(() => avisos.turnOn(e.target.value), `Te avisaré a las ${e.target.value}`);
   showSheet();
 }
 const COPY = 'finan-copia'; // cuándo se guardó la última copia
@@ -441,6 +458,7 @@ const toggle = k => {
   b.classList.add('still'); b.setAttribute('aria-checked', v); b.offsetWidth; b.classList.remove('still'); b.setAttribute('aria-checked', !v);
 };
 const acts = {
+  notice: () => avisos.current() ? setNotice(avisos.turnOff, 'Aviso diario apagado') : setNotice(() => avisos.turnOn('08:00'), 'Te avisaré a las 08:00'),
   tab: d => { const dir = Math.sign(tabX(d.t) - tabX(tab)); tab = d.t; go(dir); },
   month: d => { ym = L.addMonths(ym, Number(d.n)); go(Number(d.n)); },
   today: () => { const m = L.ymOf(new Date()), dir = m < ym ? -1 : m > ym ? 1 : 0; ym = m; go(dir); },
@@ -483,7 +501,8 @@ let rw = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; render(); } });
 
 navigator.storage?.persist?.();
-if ('serviceWorker' in navigator && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js', { type: 'module' }).then(() => avisos.repair()).catch(() => {});
+avisos.mirror(JSON.stringify(state));
 // Dónde vive la mascota: en la pantalla, o sentada en el borde de la hoja cuando está abierta
 startPet($('#pet'), () => {
   if (sheet.open && !closing) {

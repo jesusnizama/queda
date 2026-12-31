@@ -2,3 +2,7 @@
 .DS_Store
 queda-*.json
 finan-*.json
+node_modules/
+.wrangler/
+.dev.vars
+*.secret*

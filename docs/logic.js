@@ -101,6 +101,19 @@ export function summary(state, ym, now = new Date()) {
   return { ym, when, day, dim, income, fixedTotal, spent, free, left, perDay, daysLeft, limit, spentToday, todayFree: limit - spentToday, tomorrow, pendingIncome, pendingFixed, series, pace, fixed, incomes, extra, spends };
 }
 
+export const SYMBOL = { PEN: 'S/', USD: '$', EUR: '€', MXN: 'MX$' };
+// Texto del aviso diario. Se arma en el teléfono, con los datos del teléfono.
+export function notice(state, now = new Date()) {
+  const m = c => `${SYMBOL[state.currency]} ${Math.floor(c / 100).toLocaleString('en-US')}.${pad(c % 100)}`;
+  const s = summary(state, ymOf(now), now);
+  if (!s.income) return { title: 'Finan', body: 'Anota lo que te entra este mes para saber cuánto puedes gastar hoy.' };
+  if (state.hide) return { title: 'Tu límite de hoy está listo', body: 'Ábrelo en Finan.' };
+  const due = s.fixed.filter(x => !x.isDone && x.dueDay === s.day), late = s.fixed.filter(x => !x.isDone && x.dueDay < s.day);
+  const bills = due.length ? ` Hoy vence ${due.map(x => `${x.name} (${m(x.cents)})`).join(', ')}.` : late.length ? ` Tienes ${late.length === 1 ? `vencido: ${late[0].name}` : `${late.length} pagos vencidos`}.` : '';
+  if (s.left <= 0) return { title: 'Hoy no gastes', body: `${s.left < 0 ? `Este mes te faltan ${m(-s.left)}.` : 'Ya no te queda plata libre este mes.'}${bills}` };
+  return { title: s.todayFree > 0 ? `Hoy puedes gastar ${m(s.todayFree)}` : 'Hoy ya no gastes', body: `Te quedan ${m(s.left)} hasta el ${s.dim}.${bills}` };
+}
+
 export function byCategory(list) {
   const m = new Map();
   for (const x of list) m.set(x.cat, (m.get(x.cat) || 0) + x.cents);

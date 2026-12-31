@@ -221,3 +221,6 @@ dialog.bye::backdrop { opacity: 0; }
 .hold { height: 52px; border-radius: 22px; text-align: center; font-size: 15px; color: var(--mid); overflow: hidden; touch-action: none; -webkit-touch-callout: none; }
 .hold i { position: absolute; inset: 0; background: #ff4a3d59; transform: scaleX(0); transform-origin: 0 50%; transition: transform .25s; } .hold span { position: relative; } .hold.on { color: #fff; } .hold.on i { transform: none; transition: transform 1.5s linear; }
 @media (max-height: 720px) { .pad button { height: 44px; } .amount .big { --fs: 50px; } }
+
+.tog small { display: block; color: var(--mid); font-size: 13px; } .card > .tog { min-height: 58px; } .card > .tog[aria-checked=true] > i { background: var(--green); }
+select { font: inherit; color: var(--text); background: #26272c; border: 0; border-radius: 14px; height: 44px; padding: 0 14px; font-size: 16px; }
