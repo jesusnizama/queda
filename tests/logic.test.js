@@ -99,3 +99,16 @@ test('cuota 10 de 12 desde enero: faltan tres y termina en marzo', () => {
   let i = L.debtInfo(s, d, now); assert.deepEqual([i.months, i.next, i.end], [3, '2027-01', '2027-03']);
   d.done['2027-01'] = true; i = L.debtInfo(s, d, '2027-01'); assert.deepEqual([i.months, i.next, i.left], [2, '2027-02', 40000]);
 });
+
+test('pagar en diciembre la cuota de enero descuenta diciembre y libera enero', () => {
+  const s = L.emptyState(), d = rec({ kind: 'fijo', cents: 43600, start: '2027-01', debt: 130800, of: 12, day: 20 }), now = new Date(2026, 11, 31);
+  s.rec = [rec({ kind: 'ingreso', cents: 300000, start: '2026-12', amounts: [{ from: '2026-12', cents: 300000 }] }), { ...d, amounts: [{ from: '2027-01', cents: 43600 }] }];
+  const r = s.rec[1], left = m => L.summary(s, m, now).left; assert.deepEqual([left('2026-12'), left('2027-01')], [300000, 256400]);
+  s.movs = [{ ...mov('2026-12-31', 43600), debt: r.id, covers: '2027-01' }];
+  assert.deepEqual([left('2026-12'), left('2027-01'), left('2027-02'), left('2027-03'), left('2027-04')], [256400, 300000, 256400, 256400, 300000]);
+  let i = L.debtInfo(s, r, '2026-12'); assert.deepEqual([i.left, i.months, i.next, i.end], [87200, 2, '2027-02', '2027-03']);
+  assert.deepEqual(L.normalize(JSON.parse(JSON.stringify(s))), s);
+  s.movs[0].cents = 40000; assert.equal(L.debtPayment(s, r, '2027-01', '2026-12'), 3600, 'si pagó de menos, falta la diferencia');
+  delete s.movs[0].covers; s.movs[0].cents = 43600; assert.deepEqual([left('2027-01'), left('2027-02'), left('2027-03')], [256400, 256400, 300000], 'un extra acorta el final');
+  s.movs = []; assert.equal(L.debtInfo(s, r, '2026-12').left, 130800);
+});

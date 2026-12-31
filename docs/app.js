@@ -163,6 +163,13 @@ function acceptMail(id, how) {
   closeSheet(); commit(); if (how !== 'skip') pulse(x.kind); react(how === 'skip' ? 'cambia' : x.kind === 'ingreso' ? 'entra' : how === 'rec' ? 'pagado' : 'gasto');
   const s = L.summary(state, L.ymOf(now), now); toast(how === 'add' && x.kind === 'gasto' && s.income && mailDate(x) === L.dateOf(now) ? `Anotado. ${s.todayFree >= 0 ? `Hoy te quedan ${money(s.todayFree)}` : `Hoy te pasaste por ${money(-s.todayFree)}`}` : msg, true);
 }
+// Pagar una deuda: por defecto cubre la próxima cuota y se descuenta el día del pago
+function payDebt(id, x) {
+  const r = state.rec.find(i => i.id === id), i = L.debtInfo(state, r, L.ymOf(now)), own = !x || x.cur === state.currency;
+  openForm('gasto');
+  Object.assign(form, { debt: r.id, cat: 'abono', name: `Pago de ${r.name}`.slice(0, 60), date: x ? mailDate(x) : L.dateOf(now), amt: x ? own ? centsToStr(x.cents) : '' : centsToStr(Math.min(i.quota, i.left)), fresh: own, cover: true, covers: i.next, mail: x?.id });
+  drawForm();
+}
 function mailForm(x) {
   openForm(x.kind); const own = x.cur === state.currency;
   Object.assign(form, { mail: x.id, name: x.name, date: mailDate(x), amt: own ? centsToStr(x.cents) : '', fresh: own, repeat: false, cat: x.kind === 'gasto' ? mail.guess(x.name) : 'otros' }); drawForm();
@@ -171,7 +178,7 @@ function mailSheet(id) {
   const x = inboxList().find(i => i.id === id); if (!x) return; endClose(); form = null; sheet.dataset.kind = x.kind;
   const alt = x.tip.do === 'skip' || x.tip.do === 'rec' ? `<button class="btn alt" data-act="mailok" data-id="${esc(id)}" data-how="${x.cur === state.currency ? 'add' : 'form'}">${x.kind === 'gasto' ? 'Sí es un gasto' : 'Sí es un ingreso'}${x.tip.do === 'rec' ? ' aparte' : ''}</button>` : '';
   sheet.innerHTML = `<div class="sheet stop" aria-label="Confirmar"><i class="grab"></i><h2>${esc(x.name)}</h2><p>${x.kind === 'gasto' ? 'Salieron' : 'Entraron'} <b>${mailMoney(x)}</b> · ${esc(x.bank)} · ${dayName(mailDate(x))}</p>${x.tip.why ? `<p class="hint">${esc(x.tip.why)}${x.self ? ': parece plata que solo moviste' : ''}</p>` : ''}
-    <button class="btn" data-act="mailok" data-id="${esc(id)}">${tipLabel(x)}</button>${alt}${x.tip.do === 'form' ? '' : `<button class="btn alt" data-act="mailok" data-id="${esc(id)}" data-how="form">Cambiar datos y anotar</button>`}${x.tip.do === 'skip' ? '' : `<button class="hold" data-act="mailok" data-id="${esc(id)}" data-how="skip"><span>No contar</span></button>`}</div>`;
+    <button class="btn" data-act="mailok" data-id="${esc(id)}">${tipLabel(x)}</button>${alt}${x.kind === 'gasto' && !x.self ? L.debts(state).filter(r => r.id !== x.tip.rec && L.debtInfo(state, r, L.ymOf(now)).left).slice(0, 3).map(r => `<button class="btn alt" data-act="mailpay" data-id="${esc(id)}" data-debt="${esc(r.id)}">Es un pago de ${esc(r.name)}</button>`).join('') : ''}${x.tip.do === 'form' ? '' : `<button class="btn alt" data-act="mailok" data-id="${esc(id)}" data-how="form">Cambiar datos y anotar</button>`}${x.tip.do === 'skip' ? '' : `<button class="hold" data-act="mailok" data-id="${esc(id)}" data-how="skip"><span>No contar</span></button>`}</div>`;
   showSheet();
 }
 let mailErr = '';
@@ -254,9 +261,9 @@ function debtScreen() {
   if (!list.length) return `${topbar()}${head('', 'Deudas')}<section class="card empty"><p>Anota cuánto debes y cuánto pagas al mes. La cuota se descuenta sola de lo que te queda, y verás en qué mes terminas.</p><button class="btn fit" data-act="add" data-k="deuda">Agregar deuda</button></section>`;
   const open = list.filter(x => x.i.left), owe = L.sum(open, x => x.i.left), last = open.some(x => !x.i.end) ? null : open.map(x => x.i.end).sort().at(-1);
   const nth = (r, i) => r.of && i.months && i.months <= r.of ? r.of - i.months + 1 : 0;
-  const card = ({ r, i }) => `<section class="card debt"><button class="main" data-act="editrec" data-id="${r.id}"><span class="t"><span>${esc(r.name)}</span><small>${i.left ? `Cuota ${nth(r, i) ? `${nth(r, i)} de ${r.of}:` : 'de'} ${money(Math.min(i.quota, i.left))} · próxima el ${Math.min(r.day, L.daysIn(i.next))} de ${mes(i.next)}` : 'Terminaste de pagarla'}</small></span><span class="num">${money(i.left)}</span></button>
+  const card = ({ r, i }) => `<section class="card debt"><button class="main" data-act="editrec" data-id="${r.id}"><span class="t"><span>${esc(r.name)}</span><small>${i.left ? (d => nth(r, i) ? `${nth(r, i) - 1} de ${r.of} pagadas · Sigue la ${nth(r, i)}: ${money(Math.min(i.quota, i.left))} el ${d}` : `Cuota de ${money(Math.min(i.quota, i.left))} · próxima el ${d}`)(`${Math.min(r.day, L.daysIn(i.next))} de ${mes(i.next)}`) : 'Terminaste de pagarla'}</small></span><span class="num">${money(i.left)}</span></button>
     <div class="meter"><i style="width:${!i.left ? 100 : nth(r, i) ? (nth(r, i) - 1) / r.of * 100 : i.total ? i.paid / i.total * 100 : 100}%"></i></div>
-    <div class="foot"><span>${nth(r, i) ? i.months === 1 ? 'Te falta 1 cuota' : `Te faltan ${i.months} cuotas` : `Pagado ${money(i.paid)} de ${money(i.total)}`}${i.end ? `<br>Terminas en ${monthYear(i.end)}` : ''}</span>${i.left ? `<button class="mini" data-act="abono" data-id="${r.id}">Abonar</button>` : ic('check')}</div></section>`;
+    <div class="foot"><span>${nth(r, i) ? i.months === 1 ? 'Te falta 1 cuota' : `Te faltan ${i.months} cuotas` : `Pagado ${money(i.paid)} de ${money(i.total)}`}${i.end ? `<br>Terminas en ${monthYear(i.end)}` : ''}</span>${i.left ? `<button class="mini" data-act="abono" data-id="${r.id}">Pagar</button>` : ic('check')}</div></section>`;
   return `${topbar()}${head('', 'Deudas', `${big(owe)}<p>${owe ? last ? `Terminas en ${monthYear(last)}` : 'Es lo que debes en total' : 'No debes nada'}</p>`)}${list.map(card).join('')}<button class="btn alt" data-act="add" data-k="deuda">Agregar deuda</button>`;
 }
 
@@ -299,7 +306,7 @@ function openForm(kind, item) {
     cat: item?.cat || CATS[kind][0][0], name: item && item.name !== catOf(kind, item.cat)[1] ? item.name : '',
     day: isRec ? item.day : ym === L.ymOf(now) ? now.getDate() : 1,
     date: item?.date || (ym === L.ymOf(now) ? today : `${ym}-01`), only: isRec && !info ? item.only[ym] != null : false,
-    plan: !item, next: 0, of: 0, quota: info ? centsToStr(info.quota) : '', debt: isRec ? null : item?.debt || null,
+    plan: !item, next: 0, of: 0, quota: info ? centsToStr(info.quota) : '', debt: isRec ? null : item?.debt || null, covers: item?.covers || null, cover: !!item?.covers,
   };
   seg0 = SEG.findIndex(x => x[0] === kind); drawForm(); showSheet();
 }
@@ -359,7 +366,7 @@ function drawForm() {
   const f = form, inc = f.kind === 'ingreso', owe = f.kind === 'deuda', rec = owe || f.kind === 'fijo' || (inc && f.repeat);
   const si = SEG.findIndex(x => x[0] === f.kind);
   const target = f.debt && state.rec.find(x => x.id === f.debt);
-  const head = f.debt ? `<h2>Abono${target ? ` a ${esc(target.name)}` : ''}</h2>` : f.id ? `<h2>${owe ? 'Editar deuda' : f.kind === 'fijo' ? 'Editar gasto fijo' : inc ? 'Editar ingreso' : 'Editar gasto'}</h2>`
+  const head = f.debt ? `<h2>Pago${target ? ` de ${esc(target.name)}` : ''}</h2>` : f.id ? `<h2>${owe ? 'Editar deuda' : f.kind === 'fijo' ? 'Editar gasto fijo' : inc ? 'Editar ingreso' : 'Editar gasto'}</h2>`
     : `<div class="seg"><i style="transform:translateX(${si * 100}%)"></i>${SEG.map(([k, l]) => `<button data-act="kind" data-k="${k}" aria-pressed="${f.kind === k}">${l}</button>`).join('')}</div>`;
   const sl = sheet.querySelector('.chips')?.scrollLeft || 0;
   sheet.dataset.kind = f.kind;
@@ -371,6 +378,7 @@ function drawForm() {
     <div class="fields ${owe ? f.plan ? 'plan' : 'three' : ''}"><label><span>Nombre</span><input id="fname" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="${owe ? 'Tarjeta, préstamo…' : esc(catOf(f.kind, f.cat)[1])}" value="${esc(f.name)}"></label>
       ${owe && f.plan ? `<label><span>Próxima cuota</span><input id="fnext" type="number" inputmode="numeric" min="1" max="600" placeholder="10" value="${f.next || ''}"></label><label><span>De un total de</span><input id="fof" type="number" inputmode="numeric" min="1" max="600" placeholder="12" value="${f.of || ''}"></label>` : owe ? `<label><span>Cuota al mes</span><input id="fquota" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${esc(f.quota)}"></label>` : ''}${rec ? `<label><span>${inc ? 'Llega el día' : 'Vence el día'}</span><input id="fday" type="number" inputmode="numeric" min="1" max="31" value="${f.day}"></label>` : `<label><span>Fecha</span><input id="fdate" type="date" value="${f.date}"></label>`}</div>
     ${inc && !f.id ? `<button class="tog" role="switch" aria-checked="${f.repeat}" data-act="repeat">Se repite cada mes<i></i></button>` : ''}
+    ${f.debt && f.covers ? `<button class="tog" role="switch" aria-checked="${f.cover}" data-act="cover"><span>Es la cuota de ${mes(f.covers)}<small>Apágalo si es un pago extra</small></span><i></i></button>` : ''}
     ${owe && !f.id ? `<button class="tog" role="switch" aria-checked="${f.plan}" data-act="plan">Es en cuotas<i></i></button>` : ''}
     ${f.id && f.wasRec && !owe ? `<button class="tog" role="switch" aria-checked="${f.only}" data-act="only">Cambiar el monto solo en ${mes(ym)}<i></i></button>` : ''}
     <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '.', 0].map(k => `<button data-act="key" data-v="${k}" ${k === '.' ? 'aria-label="Punto decimal"' : ''}>${k}</button>`).join('')}<button data-act="key" data-v="del" aria-label="Borrar">${ic('back')}</button></div>
@@ -421,8 +429,8 @@ function applyForm(st) {
     } else st.rec.push({ id, kind: f.kind, name, cat: f.cat, day: f.day, start: ym, end: null, amounts: [{ from: ym, cents }], only: {}, done: {} });
     return ym;
   }
-  if (f.id) Object.assign(st.movs.find(x => x.id === f.id), { name, cat: f.cat, date: f.date, cents });
-  else st.movs.push({ id, kind: f.kind, name, cat: f.cat, date: f.date, cents, at: Date.now(), ...(f.debt ? { debt: f.debt } : {}) });
+  if (f.id) Object.assign(st.movs.find(x => x.id === f.id), { name, cat: f.cat, date: f.date, cents, ...(f.covers ? { covers: f.cover ? f.covers : undefined } : {}) });
+  else st.movs.push({ id, kind: f.kind, name, cat: f.cat, date: f.date, cents, at: Date.now(), ...(f.debt ? { debt: f.debt, ...(f.cover ? { covers: f.covers } : {}) } : {}) });
   return f.date.slice(0, 7);
 }
 // Modo rígido: simula el cambio y dice si alcanza. Los gastos de hoy se miden contra el límite de hoy; lo demás, contra el mes.
@@ -553,7 +561,8 @@ const acts = {
   editrec: d => { const r = state.rec.find(x => x.id === d.id); openForm(r.debt != null ? 'deuda' : r.kind, r); },
   editmov: d => { const m = state.movs.find(x => x.id === d.id); openForm(m.kind, m); },
   done: d => { const r = state.rec.find(x => x.id === d.id), on = !r.done[ym]; snap(); if (on) r.done[ym] = true; else delete r.done[ym]; justDone = on ? r.id : null; commit(); if (on) { react(r.kind === 'ingreso' ? 'entra' : 'pagado'); pulse(r.kind); } if (on) toast(r.kind === 'ingreso' ? 'Recibido' : 'Pagado', true); },
-  abono: d => { openForm('gasto'); const r = state.rec.find(x => x.id === d.id); Object.assign(form, { debt: r.id, cat: 'abono', name: `Abono a ${r.name}`.slice(0, 60), date: L.dateOf(now) }); drawForm(); },
+  abono: d => payDebt(d.id), cover: () => toggle('cover'),
+  mailpay: d => { const x = inboxList().find(i => i.id === d.id); if (x) payDebt(d.debt, x); },
   edit: () => drawForm(), force: () => {},
   skip: () => { const n = form.kind === 'gasto' ? L.toCents(form.amt) : 0; closeSheet(); react('pagado'); toast(n ? `Bien. Te guardaste ${money(n)}` : 'Bien pensado'); },
   kind: d => { react('cambia'); readForm(); form.kind = d.k; form.cat = CATS[d.k][0][0]; drawForm(); },

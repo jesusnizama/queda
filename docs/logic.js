@@ -23,26 +23,27 @@ export const amountFor = (r, ym) => {
 };
 
 // Deudas: un fijo con `debt` (lo que se debía al anotarla). La cuota se cobra sola hasta que el saldo llega a cero.
-const extraPaid = (state, r, ym) => sum(state.movs.filter(m => m.debt === r.id && m.date.startsWith(ym)));
+const paysOf = (state, r) => state.movs.filter(m => m.debt === r.id);
+// Lo que falta de la cuota de `ym`: un pago puede cubrirla antes, y entonces cuenta el día en que se pagó
+const quotaOf = (state, r, ym) => Math.max(0, amountFor(r, ym) - sum(paysOf(state, r).filter(m => m.covers === ym)));
 // Cuota que toca en `ym`. Los meses pasados sin pagar no bajan el saldo; los próximos se suponen pagados.
 export function debtPayment(state, r, ym, cur = ymOf(new Date())) {
-  let bal = r.debt;
+  const pays = paysOf(state, r); let bal = r.debt;
   for (let m = r.start; ; m = addMonths(m, 1)) {
-    bal = Math.max(0, bal - extraPaid(state, r, m));
-    const pay = Math.min(amountFor(r, m), bal);
+    bal = Math.max(0, bal - sum(pays.filter(p => { const d = p.date.slice(0, 7); return d === m || (m === r.start && d < m); })));
+    const pay = Math.min(quotaOf(state, r, m), bal);
     if (m >= ym) return pay;
     if (r.done[m] || m >= cur) bal -= pay;
   }
 }
 export function debtInfo(state, r, cur = ymOf(new Date())) {
-  const extra = sum(state.movs.filter(m => m.debt === r.id));
-  const paid = Math.min(r.debt, extra + sum(Object.keys(r.done), m => debtPayment(state, r, m, cur)));
-  const left = r.debt - paid;
+  const paid = Math.min(r.debt, sum(paysOf(state, r)) + sum(Object.keys(r.done), m => debtPayment(state, r, m, cur)));
+  const left = r.debt - paid, settled = m => r.done[m] || (amountFor(r, m) > 0 && !quotaOf(state, r, m));
   let m = r.start > cur ? r.start : cur, bal = left, months = 0, end = null;
-  if (r.done[m]) m = addMonths(m, 1);
+  while (settled(m)) m = addMonths(m, 1);
   const next = m;
-  for (; bal > 0 && months < 600; m = addMonths(m, 1)) { const q = amountFor(r, m); if (!q) break; bal -= q; months++; end = m; }
-  return { total: r.debt, paid, left, months, next, end: bal > 0 ? null : end, quota: amountFor(r, next) };
+  for (let i = 0; bal > 0 && i < 600; i++, m = addMonths(m, 1)) { if (settled(m)) continue; const q = quotaOf(state, r, m); if (!q) break; bal -= q; months++; end = m; }
+  return { total: r.debt, paid, left, months, next, end: bal > 0 ? null : end, quota: quotaOf(state, r, next) };
 }
 export const debts = state => state.rec.filter(r => r.debt != null && !r.end);
 
@@ -147,6 +148,7 @@ export function normalize(raw) {
       id: ok(ID.test(m.id), m.id), kind: kind(m.kind, ['gasto', 'ingreso']), name: text(m.name), cat: text(m.cat),
       date: ok(DT.test(m.date), m.date), cents: cents(m.cents), at: Number(m.at) || 0,
       ...(m.debt == null ? {} : { debt: ok(ID.test(m.debt), m.debt) }),
+      ...(m.covers == null ? {} : { covers: ok(YM.test(m.covers), m.covers) }),
     })),
   };
 }

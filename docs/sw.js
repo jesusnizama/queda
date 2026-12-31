@@ -1,6 +1,6 @@
 // Red primero, copia local si no hay internet. También arma el aviso diario con los datos del teléfono.
 import { normalize, notice } from './logic.js';
-const CACHE = 'finan-v8', DATA = 'finan-datos';
+const CACHE = 'finan-v9', DATA = 'finan-datos';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'motion.js', 'pet.js', 'sky.js', 'field.js', 'avisos.js', 'correo.js', 'manifest.webmanifest', 'icons/finan-180.png', 'icons/finan-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== DATA && /^(finan|queda)-/.test(k)).map(k => caches.delete(k)))).then(() => self.clients.claim())));
