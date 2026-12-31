@@ -1,6 +1,7 @@
 import * as L from './logic.js';
 import { reduced, SNAP, OUT, flash, reels, spin, typeInto, shake, from } from './motion.js';
-import { startSky, setMood, ping } from './sky.js';
+import { startSky, ping } from './sky.js';
+import { startPet, react, mood, hush, raise, petAt } from './pet.js';
 import { mountField } from './field.js';
 
 const KEY = 'queda';
@@ -114,11 +115,13 @@ function home(s) {
   const pend = s.fixed.filter(x => !x.isDone);
   const pays = pend.length ? `<section class="card"><header><h2>Por pagar</h2><button class="link" data-act="tab" data-t="fijos">Ver fijos</button></header>${pend.slice(0, 4).map(recRow).join('')}</section>` : '';
   const recent = s.spends.length ? `<section class="card"><header><h2>Últimos gastos</h2><button class="link" data-act="tab" data-t="gastos">Ver todos</button></header>${s.spends.slice(0, 4).map(m => movRow(m, true)).join('')}</section>` : '';
-  const tile = (t, sub, c, to, kind) => `<button class="tile g-${kind}" data-act="tab" data-t="${to}" aria-label="${t}: ${money(c)}. ${sub}"><span>${t}</span><b class="num" style="--n:${plain(c).length}">${plain(c)}</b><small>${sub}</small></button>`;
+  const tile = (t, sub, c, to, kind) => `<button class="tile g-${kind}" data-act="tab" data-t="${to}" aria-label="${t}: ${money(c)}. ${sub}"><span><i></i>${t}</span><b class="num" style="--n:${plain(c).length}">${plain(c)}</b><small>${sub}</small></button>`;
   const steps = !s.income || !s.fixedTotal ? guideCard(s) : '';
   return `${topbar()}
-  <section class="hero"><h1>${s.when === 'past' ? 'Te quedó' : 'Te queda de verdad'}</h1>${big(s.left)}<p>${line}</p></section>
-  ${s.free > 0 ? field(s) : ''}${steps}
+  <section class="slab"><i class="pet-slot" data-size="120"></i>
+    <h1>${s.when === 'past' ? 'Te quedó' : 'Te queda de verdad'}</h1>${big(s.left)}<p>${line}</p>
+    ${s.free > 0 ? field(s) : ''}</section>
+  ${steps}
   <section class="tiles">
     ${tile('Entra', s.pendingIncome ? `Falta ${plain(s.pendingIncome)}` : 'Recibido', s.income, 'ingresos', 'ingreso')}
     ${tile('Fijos', s.pendingFixed ? `Falta ${plain(s.pendingFixed)}` : s.fixed.length ? 'Pagados' : 'Ninguno', s.fixedTotal, 'fijos', 'fijo')}
@@ -130,13 +133,13 @@ function guideCard(s) {
   const next = st.findIndex(x => !x[0]);
   return `<section class="card" style="padding-block:4px">${st.map((x, i) => `<button class="step ${x[0] ? 'ok' : i === next ? 'next' : ''}" data-act="add" data-k="${x[3]}"><span class="n">${x[0] ? ic('check') : i + 1}</span><span class="t">${x[1]}<small>${x[2]}</small></span>${ic('plus')}</button>`).join('')}</section>`;
 }
-const guide = s => `${topbar()}<section class="hero"><h1>Te queda de verdad</h1>${big(0)}<p>Anota tres cosas y este número será el tuyo.</p></section>${guideCard(s)}<p class="note" style="text-align:center">Tus datos se guardan solo en este dispositivo.</p>`;
+const guide = s => `${topbar()}<section class="slab"><i class="pet-slot" data-size="132"></i><h1>Te queda de verdad</h1>${big(0)}<p>Hola. Dime cuánto te entra y empezamos.</p></section>${guideCard(s)}<p class="note" style="text-align:center">Tus datos se guardan solo en este dispositivo.</p>`;
 
 function field(s) {
-  const x = d => Math.min(95.5, Math.max(4, (d - .5) / s.dim * 100)).toFixed(2);
+  const x = d => ((d - .5) / s.dim * 100).toFixed(2);
   const marks = [1, 10, 20, s.dim].filter(d => s.when !== 'now' || Math.abs(d - s.day) > 3);
-  return `<section class="field"><div class="read" id="read">${fieldText(s)}</div><canvas id="dots" role="img" aria-label="Plata libre día por día en ${mes(ym)}"></canvas>
-  <div class="axis">${marks.map(d => `<span style="left:${x(d)}%">${d}</span>`).join('')}${s.when === 'now' ? `<span class="now" style="left:${x(s.day)}%">Hoy</span>` : ''}</div></section>`;
+  return `<div class="field"><div class="read" id="read">${fieldText(s)}</div><canvas id="dots" role="img" aria-label="Plata libre día por día en ${mes(ym)}"></canvas>
+  <div class="axis">${marks.map(d => `<span style="left:${x(d)}%">${d}</span>`).join('')}${s.when === 'now' ? `<span class="now" style="left:${x(s.day)}%">Hoy</span>` : ''}</div></div>`;
 }
 function fieldText(s) {
   if (s.when === 'future') return `<span>Libre después de fijos</span><b class="num">${money(s.free)}</b>`;
@@ -145,23 +148,26 @@ function fieldText(s) {
   return s.pace >= 0 ? `<span>Vas holgado frente a tu ritmo</span><b class="num">+${money(s.pace)}</b>` : `<span>Vas más rápido que tu ritmo</span><b class="num">${money(s.pace)}</b>`;
 }
 
+const head = (thin, bold, body = '') => `<section class="head"><div><h1 class="title">${thin}<b>${bold}</b></h1>${body}</div><i class="pet-slot" data-size="74"></i></section>`;
 function recScreen(s, kind) {
   const inc = kind === 'ingreso', list = inc ? s.incomes : s.fixed, extra = inc ? s.extra : [];
   const total = inc ? s.income : s.fixedTotal, pend = inc ? s.pendingIncome : s.pendingFixed;
-  const body = list.length || extra.length ? `
-    <section class="total">${big(total)}<p>${pend ? `${inc ? 'Falta recibir' : 'Falta pagar'} ${money(pend)}` : inc ? 'Ya recibiste todo' : 'Ya pagaste todo'}</p><div class="meter"><i style="width:${total ? (total - pend) / total * 100 : 0}%"></i></div></section>
+  const any = list.length || extra.length;
+  const top = any ? `${big(total)}<p>${pend ? `${inc ? 'Falta recibir' : 'Falta pagar'} ${money(pend)}` : inc ? 'Ya recibiste todo' : 'Ya pagaste todo'}</p>` : '';
+  const body = any ? `
+    <div class="meter wide"><i style="width:${total ? (total - pend) / total * 100 : 0}%"></i></div>
     ${list.length ? `<section class="card"><header><h2>Cada mes</h2></header>${list.map(recRow).join('')}</section>` : ''}
     ${extra.length ? `<section class="card"><header><h2>Solo este mes</h2></header>${extra.map(m => movRow(m, true)).join('')}</section>` : ''}
     <button class="btn alt" data-act="add" data-k="${kind}">${inc ? 'Agregar ingreso' : 'Agregar gasto fijo'}</button>`
     : `<section class="card empty"><p>${inc ? 'Anota tu sueldo una vez y se repetirá cada mes.' : 'Anota lo que pagas todos los meses. Se descuenta solo, aunque aún no lo pagues.'}</p><button class="btn fit" data-act="add" data-k="${kind}">${inc ? 'Agregar ingreso' : 'Agregar gasto fijo'}</button></section>`;
-  return `${topbar()}<h1 class="title">${inc ? 'Ingresos' : 'Gastos fijos'}</h1>${body}`;
+  return `${topbar()}${inc ? head('', 'Ingresos', top) : head('Gastos ', 'fijos', top)}${body}`;
 }
 
 function spendScreen(s) {
-  if (!s.spends.length) return `${topbar()}<h1 class="title">Gastos</h1><section class="card empty"><p>No hay gastos anotados en ${mes(ym)}. Anótalos cuando pagues: toma tres toques.</p><button class="btn fit" data-act="add" data-k="gasto">Anotar gasto</button></section>`;
+  if (!s.spends.length) return `${topbar()}${head('', 'Gastos')}<section class="card empty"><p>No hay gastos anotados en ${mes(ym)}. Anótalos cuando pagues: toma tres toques.</p><button class="btn fit" data-act="add" data-k="gasto">Anotar gasto</button></section>`;
   const cats = L.byCategory(s.spends);
   const by = {}; for (const m of s.spends) (by[m.date] ||= []).push(m);
-  return `${topbar()}<h1 class="title">Gastos</h1><section class="total">${big(s.spent)}<p>${s.free > 0 ? `${Math.round(s.spent / s.free * 100)}% de tu dinero libre` : 'Este mes no tienes dinero libre después de fijos'}</p></section>
+  return `${topbar()}${head('', 'Gastos', `${big(s.spent)}<p>${s.free > 0 ? `${Math.round(s.spent / s.free * 100)}% de tu dinero libre` : 'Este mes no tienes dinero libre después de fijos'}</p>`)}
   <section class="card"><header><h2>En qué se va</h2></header>${cats.map(c => `<div class="cat"><div><span>${catOf('gasto', c.cat)[1]}</span><span class="num">${money(c.cents)}</span></div><div class="meter"><i style="width:${c.cents / cats[0].cents * 100}%"></i></div></div>`).join('')}</section>
   <section class="card">${Object.entries(by).map(([d, l]) => `<div class="dayh"><span>${dayLabel(d)}</span><span class="num">${money(L.sum(l))}</span></div>${l.map(m => movRow(m)).join('')}`).join('')}</section>`;
 }
@@ -185,7 +191,7 @@ function render(dir = null) {
   el.className = dir == null ? '' : 'enter'; el.style.setProperty('--dir', dir || 0);
   el.innerHTML = tab === 'inicio' ? home(cur) : tab === 'fijos' ? recScreen(cur, 'fijo') : tab === 'ingresos' ? recScreen(cur, 'ingreso') : spendScreen(cur);
   document.body.dataset.tab = tab; justDone = null;
-  setMood(tab === 'inicio' && cur.left < 0 ? 'rojo' : tab);
+  mood(!cur.income && !cur.fixedTotal && !cur.spent ? 'nuevo' : cur.left < 0 ? 'mal' : cur.when === 'now' && cur.daysLeft > 1 && cur.pace < 0 ? 'justo' : 'bien'); hush(state.hide);
   syncNav(); fit(el); spin(el);
   if ($('#dots')) mountField($('#dots'), cur, {
     enter: dir != null,
@@ -208,7 +214,7 @@ function openForm(kind, item) {
   };
   seg0 = SEG.findIndex(x => x[0] === kind); drawForm(); showSheet();
 }
-const centsToStr = c => String(c / 100);
+const centsToStr = c => c % 100 ? (c / 100).toFixed(2) : String(c / 100);
 const SEG = [['gasto', 'Gasto'], ['fijo', 'Fijo'], ['ingreso', 'Ingreso']];
 let seg0 = 0;
 const amountHtml = () => {
@@ -218,9 +224,7 @@ const amountHtml = () => {
   const dec = d != null ? `<span data-k="p">.</span>${[...d].map((x, j) => `<span data-k="d${j}">${x}</span>`).join('')}` : '';
   return `<div class="big ${zero ? 'zero' : ''}"><span class="fit"><span class="cur" data-k="$">${CUR[state.currency][0]}</span>${whole}${dec}</span></div>`;
 };
-// La luz detrás del monto crece con la cifra
-const glow = () => $('#amt')?.parentElement.style.setProperty('--amp', Math.min(1.35, .55 + Math.log10(1 + L.toCents(form.amt) / 100) * .19).toFixed(3));
-function showSheet() { if (!sheet.open) sheet.showModal(); fit(sheet); }
+function showSheet() { if (!sheet.open) { sheet.showModal(); raise(); } fit(sheet); }
 function endClose() { if (!closing) return; const a = closing; closing = null; a.cancel(); sheet.close(); }
 function closeSheet(y = 0) {
   if (!sheet.open || closing) return;
@@ -251,7 +255,7 @@ function drawForm() {
     : `<div class="seg"><i style="transform:translateX(${si * 100}%)"></i>${SEG.map(([k, l]) => `<button data-act="kind" data-k="${k}" aria-pressed="${f.kind === k}">${l}</button>`).join('')}</div>`;
   const sl = sheet.querySelector('.chips')?.scrollLeft || 0;
   sheet.dataset.kind = f.kind;
-  sheet.innerHTML = `<div class="sheet" aria-label="Anotar"><i class="grab"></i><div class="aura"><i></i><i></i><i></i></div>
+  sheet.innerHTML = `<div class="sheet" aria-label="Anotar"><i class="grab"></i>
     <div class="bar">${head}<button class="round glass" data-act="close" aria-label="Cerrar">${ic('x')}</button></div>
     <div class="amount" id="amt" aria-live="polite">${amountHtml()}</div>
     <div class="chips">${CATS[f.kind].map(([id, l, i]) => `<button class="chip" data-act="cat" data-c="${id}" aria-pressed="${f.cat === id}">${ic(i)}${l}</button>`).join('')}</div>
@@ -261,7 +265,7 @@ function drawForm() {
     ${f.id && f.wasRec ? `<button class="tog" role="switch" aria-checked="${f.only}" data-act="only">Cambiar el monto solo en ${mes(ym)}<i></i></button>` : ''}
     <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '.', 0].map(k => `<button data-act="key" data-v="${k}" ${k === '.' ? 'aria-label="Punto decimal"' : ''}>${k}</button>`).join('')}<button data-act="key" data-v="del" aria-label="Borrar">${ic('back')}</button></div>
     <div class="${f.id ? 'two' : ''}">${f.id ? `<button class="del" data-act="remove" aria-label="Eliminar">${ic('trash')}</button>` : ''}<button class="btn" id="save" data-act="save" ${L.toCents(f.amt) ? '' : 'disabled'}>${f.id ? 'Guardar cambios' : 'Guardar'}</button></div></div>`;
-  sheet.querySelector('.chips').scrollLeft = sl; glow(); fit(sheet);
+  sheet.querySelector('.chips').scrollLeft = sl; fit(sheet);
   from(sheet.querySelector('.seg > i'), 'transform', `translateX(${seg0 * 100}%)`, `translateX(${si * 100}%)`); seg0 = si;
 }
 function key(v) {
@@ -269,8 +273,8 @@ function key(v) {
   if (v === 'del') a = a.slice(0, -1);
   else if (v === '.') { if (!a.includes('.')) a = (a || '0') + '.'; }
   else { const [i, d] = a.split('.'); if (d != null ? d.length < 2 : i.length < 8) a = a === '0' ? v : a + v; }
-  if (a === before && v !== 'del') return shake($('#amt'));
-  form.amt = a; typeInto($('#amt'), amountHtml(), v === 'del' ? -1 : 1); fit(sheet); glow();
+  if (a === before && v !== 'del') { react('tope'); return shake($('#amt')); }
+  form.amt = a; typeInto($('#amt'), amountHtml(), v === 'del' ? -1 : 1); fit(sheet); react(v === 'del' ? 'borrar' : 'tecla');
   $('#save').disabled = !L.toCents(a);
 }
 function readForm() {
@@ -295,13 +299,15 @@ function saveForm() {
     else state.movs.push({ id, kind: f.kind, name, cat: f.cat, date: f.date, cents, at: Date.now() });
     ym = f.date.slice(0, 7); // muestra el mes donde quedó anotado
   }
-  closeSheet(); commit(); ping(innerWidth * .4, innerHeight * .2, f.kind); toast('Guardado', true);
+  closeSheet(); commit(); pulse(f.kind); react(f.kind === 'ingreso' ? 'entra' : f.kind); toast('Guardado', true);
 }
 function removeForm() {
   snap();
   if (form.wasRec) L.stopRecurring(state, form.id, ym); else state.movs = state.movs.filter(x => x.id !== form.id);
-  closeSheet(); commit(); toast(form.wasRec ? `Eliminado desde ${mes(ym)}` : 'Eliminado', true);
+  closeSheet(); commit(); react('quitar'); toast(form.wasRec ? `Eliminado desde ${mes(ym)}` : 'Eliminado', true);
 }
+
+const pulse = k => { const a = petAt(); ping(a ? a.x : innerWidth / 2, a ? a.y : 160, k); };
 
 /* ---------- Ajustes ---------- */
 function openSettings() {
@@ -353,14 +359,14 @@ const acts = {
   add: d => openForm(d.k || ({ fijos: 'fijo', ingresos: 'ingreso' }[tab] ?? 'gasto')),
   editrec: d => { const r = state.rec.find(x => x.id === d.id); openForm(r.kind, r); },
   editmov: d => { const m = state.movs.find(x => x.id === d.id); openForm(m.kind, m); },
-  done: d => { const r = state.rec.find(x => x.id === d.id), on = !r.done[ym]; snap(); if (on) r.done[ym] = true; else delete r.done[ym]; justDone = on ? r.id : null; commit(); if (on) toast(r.kind === 'ingreso' ? 'Recibido' : 'Pagado', true); },
-  kind: d => { readForm(); form.kind = d.k; form.cat = CATS[d.k][0][0]; drawForm(); },
+  done: d => { const r = state.rec.find(x => x.id === d.id), on = !r.done[ym]; snap(); if (on) r.done[ym] = true; else delete r.done[ym]; justDone = on ? r.id : null; commit(); if (on) { react(r.kind === 'ingreso' ? 'entra' : 'pagado'); pulse(r.kind); } if (on) toast(r.kind === 'ingreso' ? 'Recibido' : 'Pagado', true); },
+  kind: d => { react('cambia'); readForm(); form.kind = d.k; form.cat = CATS[d.k][0][0]; drawForm(); },
   cat: d => { readForm(); form.cat = d.c; drawForm(); },
   repeat: () => toggle('repeat'), only: () => toggle('only'),
   key: d => key(d.v), save: saveForm, remove: removeForm,
   currency: d => { state.currency = d.c; commit(); openSettings(); },
   export: exportCopy, import: () => $('#file').click(),
-  undo: () => { if (undoState) { state = JSON.parse(undoState); undoState = null; commit(); } $('#toast').classList.remove('on'); },
+  undo: () => { if (undoState) { state = JSON.parse(undoState); undoState = null; commit(); react('deshacer'); } $('#toast').classList.remove('on'); },
 };
 document.addEventListener('click', e => {
   if (e.target === sheet) return closeSheet();
@@ -385,4 +391,17 @@ addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; ren
 
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js').catch(() => {});
+// Dónde vive la mascota: en la pantalla, o sentada en el borde de la hoja cuando está abierta
+startPet($('#pet'), () => {
+  if (sheet.open && !closing) {
+    const r = sheet.getBoundingClientRect(), size = Math.max(0, Math.min(78, (r.top - 14) * .9));
+    if (size < 34) { // pantalla chica: se acomoda junto al monto, si cabe
+      const f = sheet.querySelector('#amt .fit')?.getBoundingClientRect();
+      return f && f.left > 84 ? { id: 'monto', x: 46, y: f.top + f.height / 2, size: 46 } : null;
+    }
+    return { id: 'hoja', x: r.left + r.width / 2, y: r.top - size * .43, size };
+  }
+  const n = $('#screen .pet-slot'); if (!n) return null; const r = n.getBoundingClientRect();
+  return { id: tab, x: r.left + r.width / 2, y: r.top + r.height / 2, size: Number(n.dataset.size) };
+});
 startSky($('#sky')); drawNav(); render(0);
