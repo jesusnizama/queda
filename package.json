@@ -1,0 +1,1 @@
+{ "name": "finance", "private": true, "type": "module", "scripts": { "test": "node --test tests/*.test.js", "icons": "node tools/icons.js" } }

@@ -1,0 +1,364 @@
+import * as L from './logic.js';
+
+const KEY = 'queda';
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- Catálogos ---------- */
+const P = {
+  home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
+  pin: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/>',
+  down: '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
+  list: '<path d="M5 3.5l2.3 1.5L9.700 3.500 12 5l2.300-1.500L16.700 5 19 3.500V20.500L16.700 19 14.300 20.500 12 19 9.700 20.500 7.300 19 5 20.500zM9 10h6M9 14h6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', check: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
+  left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
+  eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>',
+  eyeoff: '<path d="M4 4l16 16M9.500 5.900A9 9 0 0 1 12 5.500c6 0 9.500 6.500 9.500 6.500a17 17 0 0 1-3 3.700M6 7.700A16 16 0 0 0 2.500 12S6 18.500 12 18.500a9 9 0 0 0 4-.9"/>',
+  gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.200"/><circle cx="9" cy="17" r="2.200"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
+  back: '<path d="M9 5h11v14H9l-6-7zM12 9.500l5 5M17 9.500l-5 5"/>',
+  food: '<path d="M7 3v7a2.500 2.500 0 0 0 2.500 0M4.500 3v5A2.500 2.500 0 0 0 7 10.500V21M9.500 3v5A2.500 2.500 0 0 1 7 10.500M17 21v-7h-3V8c0-3 1.500-5 3-5z"/>',
+  cart: '<path d="M3 4h2.500l2 11h10l2-8H6.500"/><circle cx="9" cy="19" r="1.400"/><circle cx="16" cy="19" r="1.400"/>',
+  bus: '<rect x="5" y="4" width="14" height="13" rx="3"/><path d="M5 11h14M8 17v3M16 17v3M8.500 14h.01M15.500 14h.01"/>',
+  glass: '<path d="M5 4h14l-7 8zM12 12v8M8 20h8"/>', bag: '<path d="M5 8h14l1 12H4zM9 10V7a3 3 0 0 1 6 0v3"/>',
+  heart: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>',
+  dots: '<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/>', bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',
+  wifi: '<path d="M3 9.500a13 13 0 0 1 18 0M6 13a8.500 8.500 0 0 1 12 0M9 16.400a4.200 4.200 0 0 1 6 0M12 19.500h.01"/>',
+  play: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.500v5l4.500-2.500z"/>',
+  card: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/>',
+  book: '<path d="M12 6c-2-1.500-5-2-8-1.500v14c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500v-14C17 4 14 4.500 12 6zM12 6v14"/>',
+  shield: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>', pig: '<path d="M12 3v18M16.500 7c-1-1.500-8-2.500-8 1.500 0 4 8 2.500 8 6.500s-7.500 3.500-9 1"/>',
+  work: '<rect x="3" y="8" width="18" height="12" rx="3"/><path d="M9 8V5h6v3M3 13h18"/>', pen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
+  shop: '<path d="M4 10l1.500-6h13L20 10a2.700 2.700 0 0 1-5.300 0 2.700 2.700 0 0 1-5.400 0A2.700 2.700 0 0 1 4 10zM5.500 13v7h13v-7"/>',
+};
+const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+const CATS = {
+  gasto: [['comida', 'Comida', 'food'], ['mercado', 'Mercado', 'cart'], ['transporte', 'Transporte', 'bus'], ['salidas', 'Salidas', 'glass'], ['compras', 'Compras', 'bag'], ['salud', 'Salud', 'heart'], ['casa', 'Casa', 'home'], ['otros', 'Otros', 'dots']],
+  fijo: [['vivienda', 'Alquiler', 'home'], ['servicios', 'Luz y agua', 'bolt'], ['internet', 'Internet y celular', 'wifi'], ['suscripciones', 'Suscripción', 'play'], ['deudas', 'Cuota o deuda', 'card'], ['educacion', 'Educación', 'book'], ['seguro', 'Seguro', 'shield'], ['ahorro', 'Ahorro', 'pig'], ['otros', 'Otro', 'dots']],
+  ingreso: [['sueldo', 'Sueldo', 'work'], ['freelance', 'Freelance', 'pen'], ['negocio', 'Negocio', 'shop'], ['otros', 'Otro', 'dots']],
+};
+const catOf = (kind, id) => CATS[kind].find(c => c[0] === id) || CATS[kind].at(-1);
+const CUR = { PEN: ['S/', 'Soles'], USD: ['$', 'Dólares'], EUR: ['€', 'Euros'], MXN: ['MX$', 'Pesos mexicanos'] };
+
+/* ---------- Estado ---------- */
+let state = load(), tab = 'inicio', now = new Date(), ym = L.ymOf(now), form = null, undoState = null, toastT;
+function load() {
+  const raw = localStorage.getItem(KEY);
+  if (!raw) return L.emptyState();
+  try { return L.normalize(JSON.parse(raw)); }
+  catch { localStorage.setItem(KEY + '-danado', raw); return L.emptyState(); } // nunca se pisa lo ilegible
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
+  catch { toast('No se pudo guardar. Revisa el espacio de tu iPhone.'); return false; }
+}
+const commit = () => { save(); render(); };
+const snap = () => { undoState = JSON.stringify(state); };
+
+/* ---------- Formato ---------- */
+const group = c => { const a = Math.abs(c); return [Math.floor(a / 100).toLocaleString('en-US'), L.pad(a % 100)]; };
+const money = c => { if (state.hide) return '••••'; const [i, d] = group(c); return `${c < 0 ? '−' : ''}${CUR[state.currency][0]} ${i}.${d}`; };
+const big = c => {
+  const [i, d] = group(c), n = i.length + (c < 0 ? 1 : 0);
+  const fs = Math.min(68, Math.floor(560 / (n + 3)));
+  return `<div class="big" style="--fs:${fs}px">${state.hide ? '••••' : `${c < 0 ? '−' : ''}<span class="cur">${CUR[state.currency][0]}</span>${i}<span class="dec">.${d}</span>`}</div>`;
+};
+const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const mes = m => MES[Number(m.slice(5)) - 1];
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const monthLabel = m => cap(mes(m)) + (m.slice(0, 4) === String(now.getFullYear()) ? '' : ' ' + m.slice(0, 4));
+const dayLabel = d => {
+  if (d === L.dateOf(now)) return 'Hoy';
+  const y = new Date(now); y.setDate(y.getDate() - 1);
+  if (d === L.dateOf(y)) return 'Ayer';
+  const [a, b, c] = d.split('-').map(Number);
+  return `${cap(new Date(a, b - 1, c).toLocaleDateString('es', { weekday: 'long' }))} ${c}`;
+};
+
+/* ---------- Piezas ---------- */
+const topbar = () => `<div class="bar">
+  <div class="month glass"><button data-act="month" data-n="-1" aria-label="Mes anterior">${ic('left')}</button><button class="lbl" data-act="today" aria-label="${monthLabel(ym)}, volver al mes actual">${monthLabel(ym)}</button><button data-act="month" data-n="1" aria-label="Mes siguiente">${ic('right')}</button></div>
+  <div class="tools"><button class="round glass" data-act="hide" aria-label="${state.hide ? 'Mostrar' : 'Ocultar'} montos">${ic(state.hide ? 'eyeoff' : 'eye')}</button><button class="round glass" data-act="settings" aria-label="Ajustes">${ic('gear')}</button></div></div>`;
+
+function recRow(r) {
+  const c = catOf(r.kind, r.cat), inc = r.kind === 'ingreso';
+  const late = !r.isDone && (ym < L.ymOf(now) || (ym === L.ymOf(now) && r.dueDay < now.getDate()));
+  const sub = r.isDone ? (inc ? 'Recibido' : 'Pagado') : late ? `${inc ? 'Se esperaba' : 'Venció'} el ${r.dueDay}` : `${inc ? 'Llega' : 'Vence'} el ${r.dueDay}`;
+  return `<div class="row ${r.isDone ? 'done' : ''}"><button class="main" data-act="editrec" data-id="${r.id}"><span class="ico">${ic(c[2])}</span><span class="t"><span>${esc(r.name)}</span><small class="${late && !inc ? 'late' : ''}">${sub}</small></span><span class="num">${money(r.cents)}</span></button>
+  <button class="check" role="checkbox" aria-checked="${r.isDone}" aria-label="${esc(r.name)}: ${inc ? 'recibido' : 'pagado'}" data-act="done" data-id="${r.id}"><span>${ic('check')}</span></button></div>`;
+}
+function movRow(m, withDay) {
+  const c = catOf(m.kind, m.cat), inc = m.kind === 'ingreso';
+  const sub = [withDay && dayLabel(m.date), m.name !== c[1] && c[1]].filter(Boolean).join(' · ');
+  return `<div class="row"><button class="main" data-act="editmov" data-id="${m.id}"><span class="ico">${ic(c[2])}</span><span class="t"><span>${esc(m.name)}</span>${sub ? `<small>${sub}</small>` : ''}</span><span class="num ${inc ? 'in' : ''}">${inc && !state.hide ? '+' : ''}${money(m.cents)}</span></button></div>`;
+}
+
+/* ---------- Pantallas ---------- */
+function home(s) {
+  const has = s.income || s.fixedTotal || s.spent;
+  if (!has) return guide(s);
+  const last = mes(ym);
+  let line;
+  if (s.left < 0) line = s.when === 'past' ? 'Gastaste más de lo que entró.' : 'Ya comprometiste más de lo que entra este mes.';
+  else if (s.when === 'past') line = `Así cerraste ${last}.`;
+  else if (s.when === 'now') line = s.daysLeft === 1 ? 'Hoy es el último día del mes.' : `Puedes gastar <b>${money(s.perDay)}</b> por día hasta el ${s.dim}.`;
+  else line = `Cálculo para ${last} con lo que ya tienes anotado.`;
+  const pend = s.fixed.filter(x => !x.isDone);
+  const pays = pend.length ? `<section class="card"><header><h2>Por pagar</h2><button class="link" data-act="tab" data-t="fijos">Ver fijos</button></header>${pend.slice(0, 4).map(recRow).join('')}</section>` : '';
+  const recent = s.spends.length ? `<section class="card"><header><h2>Últimos gastos</h2><button class="link" data-act="tab" data-t="gastos">Ver todos</button></header>${s.spends.slice(0, 4).map(m => movRow(m, true)).join('')}</section>` : '';
+  const row = (t, sub, v, to, cls = '') => `<button class="sumrow" data-act="tab" data-t="${to}"><span class="t">${t}<small>${sub}</small></span><span class="num ${cls}">${v}</span>${ic('right')}</button>`;
+  const steps = !s.income || !s.fixedTotal ? guideCard(s) : '';
+  return `${topbar()}
+  <section class="hero"><h1>${s.when === 'past' ? 'Te quedó' : 'Te queda de verdad'}</h1>${big(s.left)}<p>${line}</p></section>
+  ${s.free > 0 ? field(s) : ''}${steps}
+  <section class="card" style="padding-block:4px">
+    ${row('Entra', s.pendingIncome ? `${money(s.pendingIncome)} aún por recibir` : 'Todo recibido', money(s.income), 'ingresos', 'in')}
+    ${row('Gastos fijos', s.pendingFixed ? `${money(s.pendingFixed)} por pagar` : s.fixed.length ? 'Todo pagado' : 'Ninguno anotado', state.hide ? '••••' : '−' + money(s.fixedTotal), 'fijos')}
+    ${row('Gastado', s.spends.length === 1 ? '1 gasto' : `${s.spends.length} gastos`, state.hide ? '••••' : '−' + money(s.spent), 'gastos')}
+  </section>${pays}${recent}`;
+}
+function guideCard(s) {
+  const st = [[s.income, 'Lo que te entra', 'Tu sueldo u otros ingresos', 'ingreso'], [s.fixedTotal, 'Tus gastos fijos', 'Alquiler, luz, internet, cuotas', 'fijo'], [s.spent, 'Tu primer gasto', 'Lo del día a día', 'gasto']];
+  const next = st.findIndex(x => !x[0]);
+  return `<section class="card" style="padding-block:4px">${st.map((x, i) => `<button class="step ${x[0] ? 'ok' : i === next ? 'next' : ''}" data-act="add" data-k="${x[3]}"><span class="n">${x[0] ? ic('check') : i + 1}</span><span class="t">${x[1]}<small>${x[2]}</small></span>${ic('plus')}</button>`).join('')}</section>`;
+}
+const guide = s => `${topbar()}<section class="hero"><h1>Te queda de verdad</h1>${big(0)}<p>Anota tres cosas y este número será el tuyo.</p></section>${guideCard(s)}<p class="note" style="text-align:center">Tus datos se guardan solo en este dispositivo.</p>`;
+
+function field(s) {
+  const x = d => ((d - .5) / s.dim * 100).toFixed(2);
+  const marks = [1, 10, 20, s.dim].filter(d => s.when !== 'now' || Math.abs(d - s.day) > 2);
+  return `<section class="card field"><div class="read" id="read">${fieldText(s)}</div><canvas id="dots" role="img" aria-label="Plata libre día por día en ${mes(ym)}"></canvas>
+  <div class="axis">${marks.map(d => `<span style="left:${x(d)}%">${d}</span>`).join('')}${s.when === 'now' ? `<span class="now" style="left:${Math.min(95, Math.max(5, x(s.day)))}%">Hoy</span>` : ''}</div></section>`;
+}
+function fieldText(s) {
+  if (s.when === 'future') return `<span>Libre después de fijos</span><b class="num">${money(s.free)}</b>`;
+  if (s.when === 'past' || (s.spent && s.daysLeft === 1)) return `<span>Gastaste del dinero libre</span><b class="num">${Math.round(s.spent / s.free * 100)}%</b>`;
+  if (!s.spent) return `<span>Aún no anotas gastos este mes</span>`;
+  return s.pace >= 0 ? `<span>Vas holgado frente a tu ritmo</span><b class="num">+${money(s.pace)}</b>` : `<span>Vas más rápido que tu ritmo</span><b class="num">${money(s.pace)}</b>`;
+}
+
+function recScreen(s, kind) {
+  const inc = kind === 'ingreso', list = inc ? s.incomes : s.fixed, extra = inc ? s.extra : [];
+  const total = inc ? s.income : s.fixedTotal, pend = inc ? s.pendingIncome : s.pendingFixed;
+  const body = list.length || extra.length ? `
+    <section class="total">${big(total)}<p>${pend ? `${inc ? 'Falta recibir' : 'Falta pagar'} ${money(pend)}` : inc ? 'Ya recibiste todo' : 'Ya pagaste todo'}</p><div class="meter"><i style="width:${total ? (total - pend) / total * 100 : 0}%"></i></div></section>
+    ${list.length ? `<section class="card"><header><h2>Cada mes</h2></header>${list.map(recRow).join('')}</section>` : ''}
+    ${extra.length ? `<section class="card"><header><h2>Solo este mes</h2></header>${extra.map(m => movRow(m, true)).join('')}</section>` : ''}
+    <button class="btn alt" data-act="add" data-k="${kind}">${inc ? 'Agregar ingreso' : 'Agregar gasto fijo'}</button>`
+    : `<section class="card empty"><p>${inc ? 'Anota tu sueldo una vez y se repetirá cada mes.' : 'Anota lo que pagas todos los meses. Se descuenta solo, aunque aún no lo pagues.'}</p><button class="btn fit" data-act="add" data-k="${kind}">${inc ? 'Agregar ingreso' : 'Agregar gasto fijo'}</button></section>`;
+  return `${topbar()}<h1 class="title">${inc ? 'Ingresos' : 'Gastos fijos'}</h1>${body}`;
+}
+
+function spendScreen(s) {
+  if (!s.spends.length) return `${topbar()}<h1 class="title">Gastos</h1><section class="card empty"><p>No hay gastos anotados en ${mes(ym)}. Anótalos cuando pagues: toma tres toques.</p><button class="btn fit" data-act="add" data-k="gasto">Anotar gasto</button></section>`;
+  const cats = L.byCategory(s.spends);
+  const by = {}; for (const m of s.spends) (by[m.date] ||= []).push(m);
+  return `${topbar()}<h1 class="title">Gastos</h1><section class="total">${big(s.spent)}<p>${s.free > 0 ? `${Math.round(s.spent / s.free * 100)}% de tu dinero libre` : 'Este mes no tienes dinero libre después de fijos'}</p></section>
+  <section class="card"><header><h2>En qué se va</h2></header>${cats.map(c => `<div class="cat"><div><span>${catOf('gasto', c.cat)[1]}</span><span class="num">${money(c.cents)}</span></div><div class="meter"><i style="width:${c.cents / cats[0].cents * 100}%"></i></div></div>`).join('')}</section>
+  <section class="card">${Object.entries(by).map(([d, l]) => `<div class="dayh"><span>${dayLabel(d)}</span><span class="num">${money(L.sum(l))}</span></div>${l.map(m => movRow(m)).join('')}`).join('')}</section>`;
+}
+
+let cur;
+function render(animate) {
+  now = new Date();
+  cur = L.summary(state, ym, now);
+  $('#screen').innerHTML = tab === 'inicio' ? home(cur) : tab === 'fijos' ? recScreen(cur, 'fijo') : tab === 'ingresos' ? recScreen(cur, 'ingreso') : spendScreen(cur);
+  const t = (id, n, l) => `<button class="tab" data-act="tab" data-t="${id}" ${tab === id ? 'aria-current="page"' : ''}>${ic(n)}${l}</button>`;
+  $('#nav').innerHTML = t('inicio', 'home', 'Inicio') + t('fijos', 'pin', 'Fijos') + `<button class="plus" data-act="add" aria-label="Anotar">${ic('plus')}</button>` + t('gastos', 'list', 'Gastos') + t('ingresos', 'down', 'Ingresos');
+  if ($('#dots')) drawField(cur, animate && !reduced);
+}
+
+/* ---------- Campo de puntos: cada columna es un día, la altura es lo que quedaba ---------- */
+function drawField(s, animate) {
+  const cv = $('#dots'), ctx = cv.getContext('2d'), dpr = Math.min(3, devicePixelRatio || 1);
+  const W = cv.clientWidth, H = cv.clientHeight, cw = W / s.dim, rows = Math.round(H / cw), ch = H / rows;
+  cv.width = W * dpr; cv.height = H * dpr;
+  let sel = 0;
+  const paint = prog => {
+    if (!cv.isConnected) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const headDay = sel || s.day, reach = s.day * prog;
+    for (let d = 1; d <= s.dim; d++) {
+      const lv = Math.max(0, Math.min(1, s.series[d - 1] / s.free)) * rows;
+      const past = d <= reach, ideal = Math.round((1 - d / s.dim) * (rows - 1));
+      for (let r = 0; r < rows; r++) {
+        const x = (d - .5) * cw, y = H - (r + .5) * ch;
+        let rad = cw * .1, col = '#ffffff24';
+        if (r === ideal) { rad = cw * .15; col = '#ffffff70'; }
+        if (past && r < Math.max(lv, s.series[d - 1] > 0 ? 1 : 0)) {
+          const near = headDay ? Math.max(0, 1 - (headDay - d) / Math.max(6, headDay)) : 0; // más caliente cerca de hoy
+          const up = (r + 1) / Math.max(1, lv), h = d > headDay ? .08 : near * near * (.35 + .65 * up);
+          rad = cw * (.17 + .26 * Math.min(1, h + .12));
+          col = d === headDay && prog === 1 ? '#fff' : `rgb(${90 + 165 * h | 0},${14 + 52 * h * h | 0},${26 + 52 * h * h | 0})`;
+        }
+        ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.fillStyle = col; ctx.fill();
+      }
+    }
+  };
+  if (animate && s.day) {
+    const t0 = performance.now();
+    const step = t => { const k = Math.min(1, Math.max(0, (t - t0) / 650)); paint(k === 1 ? 1 : 1 - (1 - k) ** 3); if (k < 1 && cv.isConnected) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  } else paint(1);
+  if (!s.day) return;
+  const pick = e => {
+    const b = cv.getBoundingClientRect();
+    sel = Math.max(1, Math.min(s.day, Math.ceil((e.clientX - b.left) / b.width * s.dim)));
+    paint(1);
+    $('#read').innerHTML = `<span>El ${sel} de ${mes(ym)} te quedaba</span><b class="num">${money(s.series[sel - 1])}</b>`;
+  };
+  const drop = () => { sel = 0; paint(1); if ($('#read')) $('#read').innerHTML = fieldText(s); };
+  cv.onpointerdown = pick; cv.onpointermove = e => { if (sel) pick(e); };
+  cv.onpointerup = cv.onpointercancel = cv.onpointerleave = drop;
+}
+
+/* ---------- Hoja para anotar ---------- */
+const sheet = $('#sheet');
+function openForm(kind, item) {
+  const isRec = item && 'amounts' in item, today = L.dateOf(now);
+  form = {
+    kind, id: item?.id || null, wasRec: !!isRec, repeat: item ? isRec : true,
+    amt: item ? centsToStr(isRec ? L.amountFor(item, ym) : item.cents) : '', fresh: !!item,
+    cat: item?.cat || CATS[kind][0][0], name: item && item.name !== catOf(kind, item.cat)[1] ? item.name : '',
+    day: isRec ? item.day : ym === L.ymOf(now) ? now.getDate() : 1,
+    date: item?.date || (ym === L.ymOf(now) ? today : `${ym}-01`), only: isRec ? item.only[ym] != null : false,
+  };
+  drawForm(); sheet.showModal();
+}
+const centsToStr = c => String(c / 100);
+const amountHtml = () => {
+  const [i, d] = form.amt.split('.'), zero = !L.toCents(form.amt);
+  return `<div class="big ${zero ? 'zero' : ''}"><span class="cur">${CUR[state.currency][0]}</span>${Number(i || 0).toLocaleString('en-US')}${d != null ? '.' + d : ''}</div>`;
+};
+function drawForm() {
+  const f = form, inc = f.kind === 'ingreso', rec = f.kind === 'fijo' || (inc && f.repeat);
+  const seg = [['gasto', 'Gasto'], ['fijo', 'Fijo'], ['ingreso', 'Ingreso']];
+  const head = f.id ? `<h2>${f.kind === 'fijo' ? 'Editar gasto fijo' : inc ? 'Editar ingreso' : 'Editar gasto'}</h2>`
+    : `<div class="seg">${seg.map(([k, l]) => `<button data-act="kind" data-k="${k}" aria-pressed="${f.kind === k}">${l}</button>`).join('')}</div>`;
+  const sl = sheet.querySelector('.chips')?.scrollLeft || 0;
+  sheet.innerHTML = `<div class="sheet" aria-label="Anotar">
+    <div class="bar">${head}<button class="round glass" data-act="close" aria-label="Cerrar">${ic('x')}</button></div>
+    <div class="amount" id="amt" aria-live="polite">${amountHtml()}</div>
+    <div class="chips">${CATS[f.kind].map(([id, l, i]) => `<button class="chip" data-act="cat" data-c="${id}" aria-pressed="${f.cat === id}">${ic(i)}${l}</button>`).join('')}</div>
+    <div class="fields"><label><span>Nombre</span><input id="fname" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="${esc(catOf(f.kind, f.cat)[1])}" value="${esc(f.name)}"></label>
+      ${rec ? `<label><span>${inc ? 'Llega el día' : 'Vence el día'}</span><input id="fday" type="number" inputmode="numeric" min="1" max="31" value="${f.day}"></label>` : `<label><span>Fecha</span><input id="fdate" type="date" value="${f.date}"></label>`}</div>
+    ${inc && !f.id ? `<button class="tog" role="switch" aria-checked="${f.repeat}" data-act="repeat">Se repite cada mes<i></i></button>` : ''}
+    ${f.id && f.wasRec ? `<button class="tog" role="switch" aria-checked="${f.only}" data-act="only">Cambiar el monto solo en ${mes(ym)}<i></i></button>` : ''}
+    <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '.', 0].map(k => `<button data-act="key" data-v="${k}" ${k === '.' ? 'aria-label="Punto decimal"' : ''}>${k}</button>`).join('')}<button data-act="key" data-v="del" aria-label="Borrar">${ic('back')}</button></div>
+    <div class="${f.id ? 'two' : ''}">${f.id ? `<button class="del" data-act="remove" aria-label="Eliminar">${ic('trash')}</button>` : ''}<button class="btn" id="save" data-act="save" ${L.toCents(f.amt) ? '' : 'disabled'}>${f.id ? 'Guardar cambios' : 'Guardar'}</button></div></div>`;
+  sheet.querySelector('.chips').scrollLeft = sl;
+}
+function key(v) {
+  let a = form.fresh && v !== 'del' ? '' : form.amt; form.fresh = false;
+  if (v === 'del') a = a.slice(0, -1);
+  else if (v === '.') { if (!a.includes('.')) a = (a || '0') + '.'; }
+  else { const [i, d] = a.split('.'); if (d != null ? d.length < 2 : i.length < 8) a = a === '0' ? v : a + v; }
+  form.amt = a; $('#amt').innerHTML = amountHtml(); $('#save').disabled = !L.toCents(a);
+}
+function readForm() {
+  if ($('#fname')) form.name = $('#fname').value.trim();
+  if ($('#fday')) form.day = Math.min(31, Math.max(1, parseInt($('#fday').value, 10) || 1));
+  if ($('#fdate')?.value) form.date = $('#fdate').value;
+}
+function saveForm() {
+  readForm();
+  const f = form, cents = L.toCents(f.amt); if (!cents) return;
+  const name = f.name || catOf(f.kind, f.cat)[1], id = crypto.randomUUID?.() || 'i' + Date.now() + Math.random().toString(36).slice(2);
+  const rec = f.kind === 'fijo' || (f.kind === 'ingreso' && f.repeat);
+  snap();
+  if (rec) {
+    if (f.id) {
+      const r = state.rec.find(x => x.id === f.id);
+      Object.assign(r, { name, cat: f.cat, day: f.day });
+      if (cents !== L.amountFor(r, ym) || f.only !== (r.only[ym] != null)) L.setAmount(r, ym, cents, f.only);
+    } else state.rec.push({ id, kind: f.kind, name, cat: f.cat, day: f.day, start: ym, end: null, amounts: [{ from: ym, cents }], only: {}, done: {} });
+  } else {
+    if (f.id) Object.assign(state.movs.find(x => x.id === f.id), { name, cat: f.cat, date: f.date, cents });
+    else state.movs.push({ id, kind: f.kind, name, cat: f.cat, date: f.date, cents, at: Date.now() });
+    ym = f.date.slice(0, 7); // muestra el mes donde quedó anotado
+  }
+  sheet.close(); commit(); toast('Guardado', true);
+}
+function removeForm() {
+  snap();
+  if (form.wasRec) L.stopRecurring(state, form.id, ym); else state.movs = state.movs.filter(x => x.id !== form.id);
+  sheet.close(); commit(); toast(form.wasRec ? `Eliminado desde ${mes(ym)}` : 'Eliminado', true);
+}
+
+/* ---------- Ajustes ---------- */
+function openSettings() {
+  form = null;
+  sheet.innerHTML = `<div class="sheet"><div class="bar"><h2>Ajustes</h2><button class="round glass" data-act="close" aria-label="Cerrar">${ic('x')}</button></div>
+  <p class="note">Moneda. Cambia solo el símbolo, no convierte los montos.</p>
+  <div class="chips">${Object.entries(CUR).map(([k, v]) => `<button class="chip" style="padding-left:15px" data-act="currency" data-c="${k}" aria-pressed="${state.currency === k}">${v[0]} ${v[1]}</button>`).join('')}</div>
+  <section class="card" style="padding-block:4px">
+    <button class="opt" data-act="export"><span>Guardar una copia<small>Un archivo para Archivos o iCloud</small></span>${ic('down')}</button>
+    <button class="opt" data-act="import"><span>Restaurar una copia<small>Reemplaza lo que hay ahora</small></span>${ic('right')}</button></section>
+  <p class="note">Todo se guarda solo en este iPhone. Si borras la app de tu pantalla de inicio, se borran los datos: guarda una copia de vez en cuando.</p></div>`;
+  if (!sheet.open) sheet.showModal();
+}
+async function exportCopy() {
+  const file = new File([JSON.stringify(state, null, 1)], `queda-${L.dateOf(new Date())}.json`, { type: 'application/json' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== 'AbortError') toast('No se pudo guardar la copia'); }
+    return;
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { const s = L.normalize(JSON.parse(await f.text())); snap(); state = s; sheet.close(); commit(); toast('Copia restaurada', true); }
+  catch { sheet.close(); toast('Ese archivo no es una copia de Queda'); }
+};
+
+function toast(msg, undo) {
+  clearTimeout(toastT);
+  $('#toast').innerHTML = `<span>${msg}</span>${undo ? '<button data-act="undo">Deshacer</button>' : ''}`;
+  $('#toast').classList.add('on'); toastT = setTimeout(() => $('#toast').classList.remove('on'), 4000);
+}
+
+/* ---------- Eventos ---------- */
+const go = () => { render(true); scrollTo(0, 0); };
+const acts = {
+  tab: d => { tab = d.t; go(); },
+  month: d => { ym = L.addMonths(ym, Number(d.n)); go(); },
+  today: () => { ym = L.ymOf(new Date()); go(); },
+  hide: () => { state.hide = !state.hide; commit(); },
+  settings: openSettings, close: () => sheet.close(),
+  add: d => openForm(d.k || ({ fijos: 'fijo', ingresos: 'ingreso' }[tab] ?? 'gasto')),
+  editrec: d => { const r = state.rec.find(x => x.id === d.id); openForm(r.kind, r); },
+  editmov: d => { const m = state.movs.find(x => x.id === d.id); openForm(m.kind, m); },
+  done: d => { const r = state.rec.find(x => x.id === d.id), on = !r.done[ym]; snap(); if (on) r.done[ym] = true; else delete r.done[ym]; commit(); if (on) toast(r.kind === 'ingreso' ? 'Recibido' : 'Pagado', true); },
+  kind: d => { readForm(); form.kind = d.k; form.cat = CATS[d.k][0][0]; drawForm(); },
+  cat: d => { readForm(); form.cat = d.c; drawForm(); },
+  repeat: () => { readForm(); form.repeat = !form.repeat; drawForm(); },
+  only: () => { readForm(); form.only = !form.only; drawForm(); },
+  key: d => key(d.v), save: saveForm, remove: removeForm,
+  currency: d => { state.currency = d.c; commit(); openSettings(); },
+  export: exportCopy, import: () => $('#file').click(),
+  undo: () => { if (undoState) { state = JSON.parse(undoState); undoState = null; commit(); } $('#toast').classList.remove('on'); },
+};
+document.addEventListener('click', e => {
+  if (e.target === sheet) return sheet.close();
+  const b = e.target.closest('[data-act]'); if (b && !b.disabled) acts[b.dataset.act](b.dataset);
+});
+sheet.addEventListener('keydown', e => {
+  if (!form) return;
+  if (e.target.tagName === 'INPUT') { if (e.key === 'Enter') e.target.blur(); return; }
+  if (/^[0-9.]$/.test(e.key)) key(e.key); else if (e.key === 'Backspace') key('del');
+});
+let seen = L.dateOf(now);
+document.addEventListener('visibilitychange', () => { // al volver otro día, la app se pone al día
+  const n = new Date(), d = L.dateOf(n);
+  if (document.hidden || d === seen) return;
+  if (ym === seen.slice(0, 7)) ym = L.ymOf(n);
+  seen = d; render();
+});
+let rw = innerWidth;
+addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; render(); } });
+
+navigator.storage?.persist?.();
+if ('serviceWorker' in navigator && location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') navigator.serviceWorker.register('sw.js');
+render(true);
