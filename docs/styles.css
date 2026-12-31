@@ -225,3 +225,6 @@ dialog.bye::backdrop { opacity: 0; }
 .tog small { display: block; color: var(--mid); font-size: 13px; } .card > .tog { min-height: 58px; } .card > .tog[aria-checked=true] > i { background: var(--green); }
 select { font: inherit; color: var(--text); background: #26272c; border: 0; border-radius: 14px; height: 44px; padding: 0 14px; font-size: 16px; }
 .card > .note { padding-bottom: 12px; } .note.bad { color: #ff8a80; } .tog[aria-busy] > i { animation: wait 1s ease-in-out infinite alternate; } @keyframes wait { to { opacity: .45; } }
+.count { min-width: 26px; height: 26px; padding: 0 8px; border-radius: 13px; background: #f4f6fa; color: #0b0c0f; font-size: 14px; font-weight: 700; display: grid; place-items: center; }
+.mailrow .ok { flex: none; width: 44px; height: 44px; border-radius: 16px; display: grid; place-items: center; background: #f4f6fa; color: #0b0c0f; } .mailrow .ok.skip { background: #ffffff17; color: var(--soft); } .mailrow .ok:active { transform: scale(.9); }
+.mailrow .num.in { color: var(--green); } .fields.one { grid-template-columns: minmax(0, 1fr); } .stop p b { color: #fff; }

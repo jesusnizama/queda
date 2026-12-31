@@ -3,6 +3,7 @@ import { reduced, SNAP, OUT, flash, reels, spin, typeInto, shake, from } from '.
 import { startSky, ping } from './sky.js';
 import { startPet, react, mood, hush, raise, petAt } from './pet.js';
 import * as avisos from './avisos.js';
+import * as mail from './correo.js';
 import { mountField } from './field.js';
 
 const KEY = 'queda';
@@ -34,6 +35,7 @@ const P = {
   book: '<path d="M12 6c-2-1.500-5-2-8-1.500v14c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500v-14C17 4 14 4.500 12 6zM12 6v14"/>',
   shield: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>', pig: '<path d="M12 3v18M16.500 7c-1-1.500-8-2.500-8 1.500 0 4 8 2.500 8 6.500s-7.500 3.500-9 1"/>',
   work: '<rect x="3" y="8" width="18" height="12" rx="3"/><path d="M9 8V5h6v3M3 13h18"/>', pen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M4 7.500l8 6 8-6"/>',
   shop: '<path d="M4 10l1.500-6h13L20 10a2.700 2.700 0 0 1-5.300 0 2.700 2.700 0 0 1-5.400 0A2.700 2.700 0 0 1 4 10zM5.500 13v7h13v-7"/>',
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
@@ -61,7 +63,8 @@ function save() {
   catch { toast('No se pudo guardar. Revisa el espacio de tu iPhone.'); return false; }
 }
 const commit = () => { save(); render(); };
-const snap = () => { undoState = JSON.stringify(state); };
+let undoMail = null;
+const snap = () => { undoState = JSON.stringify(state); undoMail = mail.dump(); };
 
 /* ---------- Formato ---------- */
 const group = c => { const a = Math.abs(c); return [Math.floor(a / 100).toLocaleString('en-US'), L.pad(a % 100)]; };
@@ -108,7 +111,7 @@ function movRow(m, withDay) {
 /* ---------- Pantallas ---------- */
 function home(s) {
   const has = s.income || s.fixedTotal || s.spent;
-  if (!has) return guide(s);
+  if (!has) return guide(s) + inbox();
   const last = mes(ym);
   let line;
   if (s.left < 0) line = s.when === 'past' ? 'Gastaste más de lo que entró.' : 'Ya comprometiste más de lo que entra este mes.';
@@ -124,12 +127,76 @@ function home(s) {
   <section class="slab"><i class="pet-slot" data-size="120"></i>
     <h1>${s.when === 'past' ? 'Te quedó' : 'Te queda de verdad'}</h1>${big(s.left)}<p>${line}</p>${s.when === 'now' && s.income ? today(s) : ''}
     ${s.free > 0 ? field(s) : ''}</section>
-  ${steps}
+  ${inbox()}${steps}
   <section class="tiles">
     ${tile('Entra', s.pendingIncome ? `Falta ${plain(s.pendingIncome)}` : 'Recibido', s.income, 'ingresos', 'ingreso')}
     ${tile('Fijos', s.pendingFixed ? `Falta ${plain(s.pendingFixed)}` : s.fixed.length ? 'Pagados' : 'Ninguno', s.fixedTotal, 'fijos', 'fijo')}
     ${tile('Gastado', s.spends.length === 1 ? '1 gasto' : `${s.spends.length} gastos`, s.spent, 'gastos', 'gasto')}
   </section>${pays}${recent}`;
+}
+// Consumos que llegaron por correo y esperan tu toque
+const mailDate = x => L.dateOf(new Date(x.at));
+const mailMoney = x => x.cur === 'USD' && state.currency !== 'USD' && !state.hide ? `$ ${group(x.cents).join('.')}` : money(x.cents);
+const dayName = d => d === L.dateOf(now) ? 'hoy' : d === L.dateOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)) ? 'ayer' : `${Number(d.slice(8))} de ${mes(d.slice(0, 7))}`;
+const inboxList = () => {
+  const movs = state.movs.map(m => ({ ...m, when: new Date(`${m.date}T12:00`).getTime() })), mine = mail.mailMovs();
+  return mail.pending().map(x => { const m = mailDate(x).slice(0, 7); return { ...x, tip: mail.advise(x, [...L.recurring(state, m, 'fijo'), ...L.recurring(state, m, 'ingreso')], movs, state.currency, mine) }; });
+};
+function inbox() {
+  const list = inboxList(), odd = mail.unread(); if (!list.length && !odd.length) return '';
+  const row = x => `<div class="row mailrow"><button class="main" data-act="mail" data-id="${esc(x.id)}"><span class="t"><span>${esc(x.name)}</span><small>${esc([x.bank, dayName(mailDate(x)), x.tip.why].filter(Boolean).join(' · '))}</small></span><span class="num ${x.kind === 'ingreso' ? 'in' : ''}">${x.kind === 'ingreso' && !state.hide ? '+' : ''}${mailMoney(x)}</span></button><button class="ok ${x.tip.do}" data-act="mailok" data-id="${esc(x.id)}" aria-label="${esc(tipLabel(x))}">${ic(x.tip.do === 'skip' ? 'x' : 'check')}</button></div>`;
+  const odds = odd.map(x => `<div class="row mailrow"><div class="main"><span class="t"><span>${esc(x.subject)}</span><small>${esc(x.bank)} · ${dayName(mailDate(x))} · No pude leerlo, anótalo a mano</small></span></div><button class="ok skip" data-act="mailno" data-id="${esc(x.id)}" aria-label="Quitar">${ic('x')}</button></div>`).join('');
+  return `<section class="card inbox"><header><h2>Por confirmar</h2><span class="count">${list.length + odd.length}</span></header>${list.slice(0, 6).map(row).join('')}${list.length > 6 ? `<p class="note">Y ${list.length - 6} más. Aparecen al resolver estos.</p>` : ''}${odds}</section>`;
+}
+const tipLabel = x => ({ skip: 'No contar', form: 'Poner el monto', rec: x.kind === 'gasto' ? 'Marcar como pagado' : 'Marcar como recibido', add: x.kind === 'gasto' ? 'Anotar gasto' : 'Anotar ingreso' })[x.tip.do];
+function addMail(x) { const id = `c${x.id}`; state.movs.push({ id, kind: x.kind, name: x.name, cat: x.kind === 'gasto' ? mail.guess(x.name) : 'otros', date: mailDate(x), cents: x.cents, at: Date.now() }); return id; }
+function acceptMail(id, how) {
+  const x = inboxList().find(i => i.id === id); if (!x) return; how ||= x.tip.do;
+  if (how === 'form') return mailForm(x);
+  snap(); let msg = 'No se cuenta';
+  if (how === 'skip') mail.settle(id, 'no');
+  else if (how === 'rec') {
+    const r = state.rec.find(i => i.id === x.tip.rec), m = mailDate(x).slice(0, 7); r.done[m] = true;
+    if (r.debt == null && L.amountFor(r, m) !== x.cents) L.setAmount(r, m, x.cents, true); // este mes vino con otro monto
+    mail.settle(id, 'ok'); msg = x.kind === 'gasto' ? 'Pagado' : 'Recibido';
+  } else { mail.settle(id, 'ok', addMail(x)); msg = 'Anotado'; }
+  closeSheet(); commit(); if (how !== 'skip') pulse(x.kind); react(how === 'skip' ? 'cambia' : x.kind === 'ingreso' ? 'entra' : how === 'rec' ? 'pagado' : 'gasto');
+  const s = L.summary(state, L.ymOf(now), now); toast(how === 'add' && x.kind === 'gasto' && s.income && mailDate(x) === L.dateOf(now) ? `Anotado. ${s.todayFree >= 0 ? `Hoy te quedan ${money(s.todayFree)}` : `Hoy te pasaste por ${money(-s.todayFree)}`}` : msg, true);
+}
+function mailForm(x) {
+  openForm(x.kind); const own = x.cur === state.currency;
+  Object.assign(form, { mail: x.id, name: x.name, date: mailDate(x), amt: own ? centsToStr(x.cents) : '', fresh: own, repeat: false, cat: x.kind === 'gasto' ? mail.guess(x.name) : 'otros' }); drawForm();
+}
+function mailSheet(id) {
+  const x = inboxList().find(i => i.id === id); if (!x) return; endClose(); form = null; sheet.dataset.kind = x.kind;
+  const alt = x.tip.do === 'skip' || x.tip.do === 'rec' ? `<button class="btn alt" data-act="mailok" data-id="${esc(id)}" data-how="${x.cur === state.currency ? 'add' : 'form'}">${x.kind === 'gasto' ? 'Sí es un gasto' : 'Sí es un ingreso'}${x.tip.do === 'rec' ? ' aparte' : ''}</button>` : '';
+  sheet.innerHTML = `<div class="sheet stop" aria-label="Confirmar"><i class="grab"></i><h2>${esc(x.name)}</h2><p>${x.kind === 'gasto' ? 'Salieron' : 'Entraron'} <b>${mailMoney(x)}</b> · ${esc(x.bank)} · ${dayName(mailDate(x))}</p>${x.tip.why ? `<p class="hint">${esc(x.tip.why)}${x.self ? ': parece plata que solo moviste' : ''}</p>` : ''}
+    <button class="btn" data-act="mailok" data-id="${esc(id)}">${tipLabel(x)}</button>${alt}${x.tip.do === 'form' ? '' : `<button class="btn alt" data-act="mailok" data-id="${esc(id)}" data-how="form">Cambiar datos y anotar</button>`}${x.tip.do === 'skip' ? '' : `<button class="hold" data-act="mailok" data-id="${esc(id)}" data-how="skip"><span>No contar</span></button>`}</div>`;
+  showSheet();
+}
+let mailErr = '';
+const MAILWHY = { enlace: 'Ese enlace no es del programa. Debe empezar con https://script.google.com/macros/s/ y terminar en /exec.', red: 'No pude conectar con Google. Revisa tu internet.', permiso: 'Google no dejó entrar. Revisa que el acceso sea "Cualquier usuario" y que diste el permiso.', ocupado: 'Ese programa ya está conectado a otro teléfono. Ejecuta "desconectar" en Google y prueba otra vez.', clave: 'Google ya no reconoce este teléfono. Desconecta y vuelve a conectar.', interno: 'El programa de Google falló. Ejecuta "probar" en Google para dar el permiso.' };
+async function syncMail(force) {
+  if (!mail.box()) return 0;
+  try { const n = await mail.sync(force); mailErr = ''; if (n) { render(); if (!sheet.open) { react('cambia'); toast(n === 1 ? 'Llegó 1 movimiento por confirmar' : `Llegaron ${n} movimientos por confirmar`); } } return n; }
+  catch (e) { mailErr = MAILWHY[e.message] || 'No pude leer los correos.'; return -1; }
+}
+function mailCard() {
+  const b = mail.box(), min = b && Math.round((Date.now() - b.last) / 6e4);
+  return `<section class="card" style="padding-block:4px">${b ? `<button class="opt" data-act="mailsync"><span>Correos del banco<small>${b.last ? `Revisado ${min < 1 ? 'ahora' : min < 60 ? `hace ${min} min` : `el ${dayName(L.dateOf(new Date(b.last)))}`}` : 'Conectado'} · Toca para revisar</small></span>${ic('mail')}</button>${mailErr ? `<p class="note bad">${esc(mailErr)}</p>` : ''}<button class="opt" data-act="mailoff"><span>Desconectar correo</span>${ic('x')}</button>` : `<button class="opt" data-act="mailset"><span>Traer gastos del correo<small>BCP, Yape y Lemon</small></span>${ic('mail')}</button>`}</section>`;
+}
+function mailSetup(err = '', val = '') {
+  endClose(); form = null; sheet.dataset.kind = '';
+  sheet.innerHTML = `<div class="sheet"><i class="grab"></i><div class="bar"><h2>Conectar correo</h2><button class="round glass" data-act="close" aria-label="Cerrar">${ic('x')}</button></div>
+  <p class="note">Pega el enlace del programa que instalaste en tu Google. Tus correos van directo de Google a este teléfono.</p>
+  <div class="fields one"><label><span>Enlace</span><input id="murl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…/exec" value="${esc(val)}"></label></div>
+  ${err ? `<p class="note bad" role="status">${esc(err)}</p>` : ''}<button class="btn" id="mgo" data-act="mailgo">Conectar</button></div>`;
+  showSheet();
+}
+async function mailGo() {
+  const v = $('#murl').value, b = $('#mgo'); b.disabled = true; b.textContent = 'Conectando…';
+  try { await mail.connect(v); } catch (e) { if (sheet.open) mailSetup(MAILWHY[e.message] || 'No se pudo conectar.', v); return; }
+  closeSheet(); react('pagado'); const n = await syncMail(true); if (!n) toast('Correo conectado. Aún no hay consumos de hoy'); else toast(n < 0 ? mailErr : `Correo conectado. ${n} por confirmar`);
 }
 // Cuánto queda del límite de hoy
 function today(s) {
@@ -352,7 +419,7 @@ function applyForm(st) {
 }
 // Modo rígido: simula el cambio y dice si alcanza. Los gastos de hoy se miden contra el límite de hoy; lo demás, contra el mes.
 function check() {
-  if (form.kind === 'ingreso') return null;
+  if (form.kind === 'ingreso' || form.mail) return null; // lo del correo ya se pagó: no hay nada que frenar
   const st = structuredClone(state), m = applyForm(st), before = L.summary(state, m, now), after = L.summary(st, m, now);
   const g = { m, before, after, free: !before.income }; // sin ingresos anotados no hay contra qué medir
   if (g.free || after.left >= before.left) return g;
@@ -367,6 +434,7 @@ function saveForm() {
 }
 function store() {
   const f = form; snap(); const m = applyForm(state);
+  if (f.mail) mail.settle(f.mail, 'ok', f.kind === 'gasto' || (f.kind === 'ingreso' && !f.repeat) ? state.movs.at(-1).id : null);
   if (f.kind !== 'deuda') ym = m; // muestra el mes donde quedó anotado
   else if (tab !== 'deudas') { tab = 'deudas'; render(1); }
   const forced = over; closeSheet(); commit(); pulse(f.kind);
@@ -422,7 +490,7 @@ function openSettings() {
   sheet.innerHTML = `<div class="sheet"><i class="grab"></i><div class="bar"><h2>Ajustes</h2><button class="round glass" data-act="close" aria-label="Cerrar">${ic('x')}</button></div>
   <p class="note">Moneda. Cambia solo el símbolo, no convierte los montos.</p>
   <div class="chips">${Object.entries(CUR).map(([k, v]) => `<button class="chip" style="padding-left:15px" data-act="currency" data-c="${k}" aria-pressed="${state.currency === k}">${v[0]} ${v[1]}</button>`).join('')}</div>
-  ${avisos.enabled() ? noticeCard() : ''}
+  ${avisos.enabled() ? noticeCard() : ''}${mailCard()}
   <section class="card" style="padding-block:4px">
     <button class="opt" data-act="export"><span>Guardar una copia<small>${copyAge()}</small></span>${ic('down')}</button>
     <button class="opt" data-act="import"><span>Restaurar una copia<small>Reemplaza lo que hay ahora</small></span>${ic('right')}</button></section>
@@ -463,6 +531,10 @@ const toggle = k => {
   b.classList.add('still'); b.setAttribute('aria-checked', v); b.offsetWidth; b.classList.remove('still'); b.setAttribute('aria-checked', !v);
 };
 const acts = {
+  mail: d => mailSheet(d.id), mailok: d => acceptMail(d.id, d.how), mailno: d => { snap(); mail.settle(d.id, 'no'); commit(); toast('Quitado', true); },
+  mailset: () => mailSetup(), mailgo: mailGo,
+  mailsync: async () => { const n = await syncMail(true); redraw(); toast(n < 0 ? 'No pude revisar el correo' : n ? `${n} por confirmar en Inicio` : 'No hay consumos nuevos'); },
+  mailoff: async () => { const p = mail.disconnect(); mailErr = ''; render(); openSettings(); await p; toast('Correo desconectado'); },
   notice: () => avisos.current() ? setNotice(avisos.turnOff, 'Aviso diario apagado', false) : setNotice(() => avisos.turnOn('08:00'), 'Te avisaré a las 08:00'),
   tab: d => { const dir = Math.sign(tabX(d.t) - tabX(tab)); tab = d.t; go(dir); },
   month: d => { ym = L.addMonths(ym, Number(d.n)); go(Number(d.n)); },
@@ -482,7 +554,7 @@ const acts = {
   key: d => key(d.v), save: saveForm, remove: removeForm,
   currency: d => { state.currency = d.c; commit(); openSettings(); },
   export: exportCopy, import: () => $('#file').click(),
-  undo: () => { if (undoState) { state = JSON.parse(undoState); undoState = null; commit(); react('deshacer'); } $('#toast').classList.remove('on'); },
+  undo: () => { if (undoState) { state = JSON.parse(undoState); mail.restore(undoMail); undoState = null; commit(); react('deshacer'); } $('#toast').classList.remove('on'); },
 };
 document.addEventListener('click', e => {
   if (e.target === sheet) return closeSheet();
@@ -498,7 +570,8 @@ document.addEventListener('touchstart', () => {}, { passive: true }); // activa 
 let seen = L.dateOf(now);
 document.addEventListener('visibilitychange', () => { // al volver otro día, la app se pone al día
   const n = new Date(), d = L.dateOf(n);
-  if (document.hidden || d === seen) return;
+  if (document.hidden) return; syncMail();
+  if (d === seen) return;
   if (ym === seen.slice(0, 7)) ym = L.ymOf(n);
   seen = d; render();
 });
@@ -521,4 +594,4 @@ startPet($('#pet'), () => {
   const n = $('#screen .pet-slot'); if (!n) return null; const r = n.getBoundingClientRect();
   return { id: tab, x: r.left + r.width / 2, y: r.top + r.height / 2, size: Number(n.dataset.size) };
 });
-startSky($('#sky')); drawNav(); render(0);
+startSky($('#sky')); drawNav(); render(0); syncMail();
