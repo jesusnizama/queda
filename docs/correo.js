@@ -1,6 +1,6 @@
 // Consumos que llegan por correo. El programa de correo/Codigo.gs (en el Gmail de cada quien) entrega el texto; aquí se interpreta.
 const KEY = 'finan-correo', DAY = 864e5;
-const BANKS = [['BCP', /@([\w-]+\.)*notificacionesbcp\.com\.pe$/], ['Yape', /@([\w-]+\.)*yape\.pe$/], ['Lemon', /@([\w-]+\.)*lemoncash\.com\.ar$/]];
+const BANKS = [['BCP', /@([\w-]+\.)*notificacionesbcp\.com\.pe$/], ['Yape', /@([\w-]+\.)*yape\.pe$/], ['Lemon', /@([\w-]+\.)*lemoncash\.com\.ar$/], ['BBVA', /^procesos@bbva\.com\.pe$/]];
 
 /* ---------- Interpretar ---------- */
 export function cents(s) { // "87.72", "3.5", "1,234.50", "1.234,50", "1,500"
@@ -10,13 +10,15 @@ export function cents(s) { // "87.72", "3.5", "1,234.50", "1.234,50", "1,500"
 }
 const M = String.raw`(S\/\.?|US\$|USD|\$)\s*(\d[\d.,]*)`;
 const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/ +/g, ' ').trim();
+// "IZI*DON PEPE" → "Don Pepe": quita al cobrador intermedio y las mayúsculas gritadas
+const tidy = s => { s = s.replace(/^(izi(pay)?|niubiz|culqi|mp|mercadopago|payu|pyu|dlc|vendemas|openpay)\s?\*\s*/i, '').trim(); return s.length > 4 && s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s.*-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : s; };
 const same = (a, b) => { a = plain(a); b = plain(b); return a.length > 3 && b.length > 3 && (a.startsWith(b) || b.startsWith(a)); };
 // Devuelve un movimiento, null si no es de plata, o { unread } si trae un monto pero no se entiende
 export function parse(m) {
   const from = (m.from.match(/<([^>]+)>/)?.[1] || m.from).trim().toLowerCase(), bank = BANKS.find(b => b[1].test(from))?.[0];
   if (!bank) return null;
   const t = m.text.replace(/\s+/g, ' ').trim(), all = `${m.subject} ${t}`, me = t.match(/Hola,?\s+([^,!]{2,60})[,!]/i)?.[1] || '';
-  const base = { id: m.id, at: m.at, bank }, make = (kind, x, name) => ({ ...base, kind, cents: cents(x[2]), cur: x[1][0] === 'S' ? 'PEN' : 'USD', name: name.replace(/[\s.]+$/, '').slice(0, 60), self: !!me && same(name, me) });
+  const base = { id: m.id, at: m.at, bank }, make = (kind, x, name) => ({ ...base, kind, cents: cents(x[2]), cur: /^[SP]/i.test(x[1]) ? 'PEN' : 'USD', name: tidy(name).replace(/[\s.]+$/, '').slice(0, 60), self: !!me && same(name, me) });
   const find = (re, s = t) => s.match(new RegExp(re.replace('$M', M), 'i'));
   if (/rechazad|denegad|no se (pudo|realiz)|fallid|no pudimos/i.test(`${m.subject} ${t.slice(0, 300)}`)) return null;
   let x;
@@ -28,6 +30,14 @@ export function parse(m) {
     return make('gasto', x, t.match(/Nombre del Beneficiario:?\s+(.+?)\s+(?:N[º°o.]|Número|Destino|Mensaje|Celular|Fecha)/i)?.[1] || 'Yapeo');
   if (bank === 'Lemon' && (x = find(String.raw`(?:Enviaste|Pagaste|Gastaste) $M`, m.subject))) return make('gasto', x, 'Envío con Lemon');
   if (bank === 'Lemon' && (x = find(String.raw`Recibiste $M`, m.subject))) return make('ingreso', x, 'Recibido en Lemon');
+  if (bank === 'BBVA') { // el monto y la moneda vienen en casillas separadas, juntas o cruzadas
+    const n = t.match(/(?:Monto|Importe)[^:\d]{0,20}:?\s*(?:Moneda:?\s*)?(?:S\/|US\$|\$|PEN|USD)?\s*(\d[\d.,]*)/i), c = t.match(/Moneda:?.{0,30}?\b(PEN|USD)\b/i)?.[1] || t.match(/(S\/|US\$|\bPEN\b|\bUSD\b)/i)?.[1];
+    if (n && c && !/devoluci|extorno|anulaci|recibi/i.test(all)) {
+      const shop = t.match(/Comercio:?\s+(.+?)\s+(?:Monto|Moneda|Importe|Fecha|Hora)\b/i)?.[1];
+      if (shop || /has realizado|realizaste|pagaste|enviaste/i.test(all)) return make('gasto', [0, c, n[1]], shop || (/transfer/i.test(all) ? 'Transferencia' : 'Pago con BBVA'));
+    }
+    if (n && c) return /recibi|devoluci|extorno|anulaci/i.test(all) ? make('ingreso', [0, c, n[1]], 'Recibido en BBVA') : { ...base, unread: true, subject: m.subject.slice(0, 90) };
+  }
   // Otros avisos de los mismos bancos: se propone lo que se pueda y siempre se confirma a mano
   if (!(x = find('$M', all))) return null;
   if (/recibiste|devoluci|extorno|te abonaron|te enviaron/i.test(all)) return make('ingreso', x, `Recibido en ${bank}`);
@@ -46,7 +56,7 @@ export function arrange(items) {
   }
   return out.reverse();
 }
-const WORDS = { comida: 'restaurant|pizza|burger|kfc|mcdonald|bembos|starbucks|cafe|chifa|polleria|rappi|pedidosya|sushi|norky|popeyes|tambo|oxxo|panader', mercado: 'plaza ?vea|wong|metro|tottus|vivanda|makro|mass|minimarket|bodega|market', transporte: 'uber|cabify|didi|indrive|grifo|primax|repsol|petroperu|taxi|peaje|metropolitano', salidas: 'cine|bar|teleticket|joinnus|netflix|spotify', compras: 'saga|falabella|ripley|oechsle|amazon|mercado ?libre|zara|h m|aliexpress|temu|shein|adobe|apple|google', salud: 'inkafarma|mifarma|farmacia|botica|clinica|dental|laboratorio', casa: 'sodimac|promart|maestro|ikea|casaideas' };
+const WORDS = { comida: 'grill|parrilla|cevicheria|restaurant|pizza|burger|kfc|mcdonald|bembos|starbucks|cafe|chifa|polleria|rappi|pedidosya|sushi|norky|popeyes|tambo|oxxo|panader', mercado: 'plaza ?vea|wong|metro|tottus|vivanda|makro|mass|minimarket|bodega|market', transporte: 'uber|cabify|didi|indrive|grifo|primax|repsol|petroperu|taxi|peaje|metropolitano', salidas: 'cine|bar|teleticket|joinnus|netflix|spotify', compras: 'saga|falabella|ripley|oechsle|amazon|mercado ?libre|zara|h m|aliexpress|temu|shein|adobe|apple|google', salud: 'inkafarma|mifarma|farmacia|botica|clinica|dental|laboratorio', casa: 'sodimac|promart|maestro|ikea|casaideas' };
 export const guess = name => Object.entries(WORDS).find(([, w]) => new RegExp(`\\b(${w})`).test(plain(name)))?.[0] || 'otros';
 // Qué conviene hacer con cada uno: ya anotado, es un fijo, entre cuentas, otra moneda o normal
 export function advise(x, recs, movs, currency, mailMovs) {

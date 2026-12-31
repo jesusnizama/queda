@@ -1,6 +1,6 @@
 // Finan · lector de correos del banco. Vive en tu cuenta de Google y solo puede LEER Gmail.
 // Entrega a tu app los avisos de estos remitentes, y a nadie más: hace falta la clave que tu app crea al conectarse.
-const REMITENTES = ['notificacionesbcp.com.pe', 'yape.pe', 'lemoncash.com.ar'];
+const REMITENTES = ['notificacionesbcp.com.pe', 'yape.pe', 'lemoncash.com.ar', 'procesos@bbva.com.pe'];
 
 function doPost(e) {
   let r;
@@ -35,7 +35,7 @@ function buscar(desde, yaTiene) {
 function leer(id) {
   const m = Gmail.Users.Messages.get('me', id, { format: 'full' }), h = n => (m.payload.headers.find(x => x.name.toLowerCase() === n) || {}).value || '';
   const from = (h('from').match(/<([^>]+)>/) || [0, h('from')])[1].trim().toLowerCase(), dominio = from.split('@')[1] || '';
-  if (!REMITENTES.some(d => dominio === d || dominio.endsWith('.' + d))) return null;
+  if (!REMITENTES.some(d => from === d || dominio === d || dominio.endsWith('.' + d))) return null;
   // se tapan números largos (cuentas, tarjetas, celulares): Finan no los necesita
   const tapar = s => s.replace(/\d(?:[ -]?\d){8,}/g, '•••');
   return { id: id, at: Number(m.internalDate), from: from, subject: tapar(h('subject')).slice(0, 200), text: tapar(texto(m.payload)).slice(0, 2500) };

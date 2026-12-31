@@ -20,6 +20,13 @@ test('entiende los avisos de BCP, Yape y Lemon', () => {
   assert.deepEqual(pick(parse(m(LEMON, 'Enviaste S/ 3.5 💸', 'Realizaste un envío de soles'))), ['gasto', 350, 'PEN', 'Envío con Lemon', false]);
   assert.deepEqual(pick(parse(m(LEMON, 'Recibiste S/ 100 🙌', 'Recibiste dinero en tu cuenta'))), ['ingreso', 10000, 'PEN', 'Recibido en Lemon', false]);
 });
+test('entiende los consumos de BBVA', () => {
+  const b = (text, from = 'BBVA <procesos@bbva.com.pe>', sub = 'Has realizado un consumo con tu tarjeta BBVA') => parse(m(from, sub, text)), tail = ' Fecha: 19/12/2026 Hora: 21:44:25 Este se cargará a tu tarjeta terminada en *0000';
+  assert.deepEqual(pick(b('Hola, ANA Has realizado el siguiente consumo: Comercio: IZI*DON PEPE GRILL Monto: 30.00 Moneda: PEN' + tail)), ['gasto', 3000, 'PEN', 'Don Pepe Grill', false]);
+  assert.deepEqual(pick(b('Hola, ANA Has realizado el siguiente consumo: Comercio: SPOTIFY Monto: Moneda: 1,230.50 USD' + tail)), ['gasto', 123050, 'USD', 'Spotify', false]);
+  assert.equal(b('Pide tu préstamo de S/ 5,000', 'BBVA <ofertas@bbva.com.pe>', 'Oferta'), null);
+  assert.equal(b('Tu consumo fue rechazado. Comercio: X Monto: 30.00 Moneda: PEN'), null); assert.equal(guess('Don Pepe Grill'), 'comida');
+});
 test('ignora lo ajeno, lo rechazado y la publicidad; avisa lo que no entiende', () => {
   assert.equal(parse(m('x@notificacionesbcp.com.pe.evil.com', 'Enviaste S/ 5', '')), null);
   assert.equal(parse(m(BCP, 'Consumo rechazado', 'Tu consumo de S/ 20 fue rechazado')), null);
@@ -42,7 +49,7 @@ test('reconoce fijos, lo ya anotado y otra moneda', () => {
 test('el programa de Gmail exige la clave, filtra remitentes y tapa números', () => {
   const props = new Map(), html = '<style>.x{}</style><p>Hola <b>Ana Maria,</b></p><h1>Realizaste un consumo de <b>S/&nbsp;87.72</b> con tu <b>Tarjeta de D&eacute;bito <span>BCP</span></b> en <b>Adobe.</b></h1><p>Por tu seguridad, te enviamos los datos. Tarjeta 4557 8800 1234 5678</p>';
   const mail = from => ({ internalDate: String(at), payload: { mimeType: 'multipart/alternative', headers: [{ name: 'From', value: from }, { name: 'Subject', value: 'Consumo' }], parts: [{ mimeType: 'text/html', body: { data: [...Buffer.from(html)] } }] } });
-  const box = { a: mail(BCP), b: mail('Otro <x@otro.com>') }; let q;
+  const box = { a: mail(BCP), b: mail('Otro <x@otro.com>'), c: mail('BBVA <ofertas@bbva.com.pe>') }; let q;
   const ctx = vm.createContext({ console, Gmail: { Users: { Messages: { list: (_, o) => { q = o.q; return { messages: Object.keys(box).map(id => ({ id })) }; }, get: (_, id) => box[id] } } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props.get(k) ?? null, setProperty: (k, v) => props.set(k, v), deleteProperty: k => props.delete(k) }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) }, Utilities: { newBlob: b => ({ getDataAsString: () => Buffer.from(b).toString('utf8') }) },

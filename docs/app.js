@@ -190,7 +190,7 @@ async function syncMail(force) {
 }
 function mailCard() {
   const b = mail.box(), min = b && Math.round((Date.now() - b.last) / 6e4);
-  return `<section class="card" style="padding-block:4px">${b ? `<button class="opt" data-act="mailsync"><span>Correos del banco<small>${b.last ? `Revisado ${min < 1 ? 'ahora' : min < 60 ? `hace ${min} min` : `el ${dayName(L.dateOf(new Date(b.last)))}`}` : 'Conectado'} · Toca para revisar</small></span>${ic('mail')}</button>${mailErr ? `<p class="note bad">${esc(mailErr)}</p>` : ''}<button class="opt" data-act="mailoff"><span>Desconectar correo</span>${ic('x')}</button>` : `<button class="opt" data-act="mailset"><span>Traer gastos del correo<small>BCP, Yape y Lemon</small></span>${ic('mail')}</button>`}</section>`;
+  return `<section class="card" style="padding-block:4px">${b ? `<button class="opt" data-act="mailsync"><span>Correos del banco<small>${b.last ? `Revisado ${min < 1 ? 'ahora' : min < 60 ? `hace ${min} min` : `el ${dayName(L.dateOf(new Date(b.last)))}`}` : 'Conectado'} · Toca para revisar</small></span>${ic('mail')}</button>${mailErr ? `<p class="note bad">${esc(mailErr)}</p>` : ''}<button class="opt" data-act="mailoff"><span>Desconectar correo</span>${ic('x')}</button>` : `<button class="opt" data-act="mailset"><span>Traer gastos del correo<small>BCP, BBVA, Yape y Lemon</small></span>${ic('mail')}</button>`}</section>`;
 }
 function mailSetup(err = '', val = '') {
   endClose(); form = null; sheet.dataset.kind = '';
