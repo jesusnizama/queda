@@ -228,3 +228,4 @@ select { font: inherit; color: var(--text); background: #26272c; border: 0; bord
 .count { min-width: 26px; height: 26px; padding: 0 8px; border-radius: 13px; background: #f4f6fa; color: #0b0c0f; font-size: 14px; font-weight: 700; display: grid; place-items: center; }
 .mailrow .ok { flex: none; width: 44px; height: 44px; border-radius: 16px; display: grid; place-items: center; background: #f4f6fa; color: #0b0c0f; } .mailrow .ok.skip { background: #ffffff17; color: var(--soft); } .mailrow .ok:active { transform: scale(.9); }
 .mailrow .num.in { color: var(--green); } .fields.one { grid-template-columns: minmax(0, 1fr); } .stop p b { color: #fff; }
+.fields.plan { grid-template-columns: repeat(3, minmax(0, 1fr)); } .fields.plan label:first-child { grid-column: 1 / -1; } .fields.plan input[type=number] { width: 100%; }

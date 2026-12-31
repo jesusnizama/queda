@@ -141,6 +141,7 @@ export function normalize(raw) {
       only: Object.fromEntries(Object.entries(r.only || {}).map(([k, v]) => [ok(YM.test(k), k), cents(v)])),
       done: Object.fromEntries(Object.entries(r.done || {}).filter(([, v]) => v).map(([k]) => [ok(YM.test(k), k), true])),
       ...(r.debt == null ? {} : { debt: cents(r.debt) }),
+      ...(r.of == null ? {} : { of: ok(Number.isInteger(r.of) && r.of > 0 && r.of <= 600, r.of) }), // total de cuotas pactadas
     })),
     movs: raw.movs.map(m => ({
       id: ok(ID.test(m.id), m.id), kind: kind(m.kind, ['gasto', 'ingreso']), name: text(m.name), cat: text(m.cat),

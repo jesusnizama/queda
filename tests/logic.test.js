@@ -80,7 +80,7 @@ test('el límite de hoy no se estira al gastar y castiga los días siguientes', 
   assert.deepEqual([r.limit, r.todayFree, r.tomorrow], [10000, -40000, 8000]);
 });
 test('la copia conserva deudas y abonos', () => {
-  const s = L.emptyState(), d = rec({ kind: 'fijo', cents: 1, debt: 500 }); s.rec = [d]; s.movs = [{ ...mov('2026-06-01', 5), debt: d.id }];
+  const s = L.emptyState(), d = rec({ kind: 'fijo', cents: 1, debt: 500, of: 12 }); s.rec = [d]; s.movs = [{ ...mov('2026-06-01', 5), debt: d.id }];
   assert.deepEqual(L.normalize(JSON.parse(JSON.stringify(s))), s);
 });
 
@@ -90,4 +90,12 @@ test('el aviso diario dice el límite de hoy y lo que vence', () => {
   assert.deepEqual(L.notice(s, now), { title: 'Hoy puedes gastar S/ 100.00', body: 'Te quedan S/ 2,100.00 hasta el 30. Hoy vence Luz (S/ 50.00).' });
   s.hide = true; assert.doesNotMatch(JSON.stringify(L.notice(s, now)), /\d/); s.hide = false;
   s.movs = [mov('2026-06-02', 300000)]; assert.deepEqual(L.notice(s, now).title, 'Hoy no gastes');
+});
+
+test('cuota 10 de 12 desde enero: faltan tres y termina en marzo', () => {
+  const s = L.emptyState(), d = rec({ kind: 'fijo', cents: 20000, start: '2027-01', debt: 60000, of: 12, day: 20 }); s.rec = [d];
+  const now = '2026-12', pay = m => L.recurring(s, m, 'fijo', now).map(x => x.cents);
+  assert.deepEqual([pay('2026-12'), pay('2027-01'), pay('2027-03'), pay('2027-04')], [[], [20000], [20000], []]);
+  let i = L.debtInfo(s, d, now); assert.deepEqual([i.months, i.next, i.end], [3, '2027-01', '2027-03']);
+  d.done['2027-01'] = true; i = L.debtInfo(s, d, '2027-01'); assert.deepEqual([i.months, i.next, i.left], [2, '2027-02', 40000]);
 });

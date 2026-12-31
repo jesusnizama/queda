@@ -253,9 +253,10 @@ function debtScreen() {
   const list = L.debts(state).map(r => ({ r, i: L.debtInfo(state, r, L.ymOf(now)) })).sort((a, b) => !a.i.left - !b.i.left || a.i.left - b.i.left);
   if (!list.length) return `${topbar()}${head('', 'Deudas')}<section class="card empty"><p>Anota cuánto debes y cuánto pagas al mes. La cuota se descuenta sola de lo que te queda, y verás en qué mes terminas.</p><button class="btn fit" data-act="add" data-k="deuda">Agregar deuda</button></section>`;
   const open = list.filter(x => x.i.left), owe = L.sum(open, x => x.i.left), last = open.some(x => !x.i.end) ? null : open.map(x => x.i.end).sort().at(-1);
-  const card = ({ r, i }) => `<section class="card debt"><button class="main" data-act="editrec" data-id="${r.id}"><span class="t"><span>${esc(r.name)}</span><small>${i.left ? `Cuota de ${money(Math.min(i.quota, i.left))} · próxima el ${Math.min(r.day, L.daysIn(i.next))} de ${mes(i.next)}` : 'Terminaste de pagarla'}</small></span><span class="num">${money(i.left)}</span></button>
-    <div class="meter"><i style="width:${i.total ? i.paid / i.total * 100 : 100}%"></i></div>
-    <div class="foot"><span>Pagado ${money(i.paid)} de ${money(i.total)}${i.end ? `<br>Terminas en ${monthYear(i.end)}` : ''}</span>${i.left ? `<button class="mini" data-act="abono" data-id="${r.id}">Abonar</button>` : ic('check')}</div></section>`;
+  const nth = (r, i) => r.of && i.months && i.months <= r.of ? r.of - i.months + 1 : 0;
+  const card = ({ r, i }) => `<section class="card debt"><button class="main" data-act="editrec" data-id="${r.id}"><span class="t"><span>${esc(r.name)}</span><small>${i.left ? `Cuota ${nth(r, i) ? `${nth(r, i)} de ${r.of}:` : 'de'} ${money(Math.min(i.quota, i.left))} · próxima el ${Math.min(r.day, L.daysIn(i.next))} de ${mes(i.next)}` : 'Terminaste de pagarla'}</small></span><span class="num">${money(i.left)}</span></button>
+    <div class="meter"><i style="width:${!i.left ? 100 : nth(r, i) ? (nth(r, i) - 1) / r.of * 100 : i.total ? i.paid / i.total * 100 : 100}%"></i></div>
+    <div class="foot"><span>${nth(r, i) ? i.months === 1 ? 'Te falta 1 cuota' : `Te faltan ${i.months} cuotas` : `Pagado ${money(i.paid)} de ${money(i.total)}`}${i.end ? `<br>Terminas en ${monthYear(i.end)}` : ''}</span>${i.left ? `<button class="mini" data-act="abono" data-id="${r.id}">Abonar</button>` : ic('check')}</div></section>`;
   return `${topbar()}${head('', 'Deudas', `${big(owe)}<p>${owe ? last ? `Terminas en ${monthYear(last)}` : 'Es lo que debes en total' : 'No debes nada'}</p>`)}${list.map(card).join('')}<button class="btn alt" data-act="add" data-k="deuda">Agregar deuda</button>`;
 }
 
@@ -298,7 +299,7 @@ function openForm(kind, item) {
     cat: item?.cat || CATS[kind][0][0], name: item && item.name !== catOf(kind, item.cat)[1] ? item.name : '',
     day: isRec ? item.day : ym === L.ymOf(now) ? now.getDate() : 1,
     date: item?.date || (ym === L.ymOf(now) ? today : `${ym}-01`), only: isRec && !info ? item.only[ym] != null : false,
-    quota: info ? centsToStr(info.quota) : '', debt: isRec ? null : item?.debt || null,
+    plan: !item, next: 0, of: 0, quota: info ? centsToStr(info.quota) : '', debt: isRec ? null : item?.debt || null,
   };
   seg0 = SEG.findIndex(x => x[0] === kind); drawForm(); showSheet();
 }
@@ -336,7 +337,10 @@ const dragEnd = e => {
   sheet.style.transform = ''; if (!reduced) sheet.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 380, easing: SNAP });
 };
 sheet.addEventListener('pointerup', dragEnd); sheet.addEventListener('pointercancel', dragEnd);
-const ready = () => L.toCents(form.amt) > 0 && (form.kind !== 'deuda' || L.toCents(form.quota) > 0);
+// Deuda en cuotas: el monto grande es la cuota y el total sale de las que faltan
+const leftOver = f => f.next >= 1 && f.of >= f.next && f.of <= 600 ? f.of - f.next + 1 : 0;
+const debtOf = f => f.plan ? { quota: L.toCents(f.amt), total: L.toCents(f.amt) * leftOver(f) } : { quota: L.toCents(f.quota), total: L.toCents(f.amt) };
+const ready = () => L.toCents(form.amt) > 0 && (form.kind !== 'deuda' || (debtOf(form).quota > 0 && debtOf(form).total > 0));
 // Aviso en vivo: qué pasa con tu plata si anotas esto
 let over = false;
 function hint() {
@@ -344,8 +348,10 @@ function hint() {
   const g = ready() ? check() : null, was = over; let t = '';
   over = !!g?.over;
   if (g && !g.free) t = g.over ? (g.day ? `Te pasas de hoy por ${money(g.by)}` : `No alcanza: te faltarían ${money(g.by)}`) : g.day ? `Hoy te quedarían ${money(g.after.todayFree)}` : `Te quedarían ${money(g.after.left)} en ${mes(g.m)}`;
+  else if (form.kind === 'deuda' && form.plan) t = 'Pon cuánto pagas en cada cuota';
   else if (form.kind === 'deuda') t = 'Pon el total que te falta pagar, con intereses';
   else if (form.kind === 'gasto' && !form.debt && cur.when === 'now' && cur.income) t = cur.todayFree > 0 ? `Hoy puedes gastar ${money(cur.todayFree)}` : 'Ya usaste todo lo de hoy';
+  if (form.kind === 'deuda' && form.plan && ready() && !over) { const n = leftOver(form); t = `${n === 1 ? 'Te falta 1 cuota' : `Te faltan ${n} cuotas`}: ${money(debtOf(form).total)} en total`; }
   el.textContent = t; el.classList.toggle('bad', over);
   if (over && !was) react('alto');
 }
@@ -362,14 +368,15 @@ function drawForm() {
     <div class="amount" id="amt" aria-live="polite">${amountHtml()}</div>
     <p class="hint" id="hint"></p>
     ${owe || f.debt ? '' : `<div class="chips">${CATS[f.kind].filter(([id]) => !HIDDEN.includes(id) || f.cat === id).map(([id, l, i]) => `<button class="chip" data-act="cat" data-c="${id}" aria-pressed="${f.cat === id}">${ic(i)}${l}</button>`).join('')}</div>`}
-    <div class="fields ${owe ? 'three' : ''}"><label><span>Nombre</span><input id="fname" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="${owe ? 'Tarjeta, préstamo…' : esc(catOf(f.kind, f.cat)[1])}" value="${esc(f.name)}"></label>
-      ${owe ? `<label><span>Cuota al mes</span><input id="fquota" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${esc(f.quota)}"></label>` : ''}${rec ? `<label><span>${inc ? 'Llega el día' : 'Vence el día'}</span><input id="fday" type="number" inputmode="numeric" min="1" max="31" value="${f.day}"></label>` : `<label><span>Fecha</span><input id="fdate" type="date" value="${f.date}"></label>`}</div>
+    <div class="fields ${owe ? f.plan ? 'plan' : 'three' : ''}"><label><span>Nombre</span><input id="fname" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="${owe ? 'Tarjeta, préstamo…' : esc(catOf(f.kind, f.cat)[1])}" value="${esc(f.name)}"></label>
+      ${owe && f.plan ? `<label><span>Próxima cuota</span><input id="fnext" type="number" inputmode="numeric" min="1" max="600" placeholder="10" value="${f.next || ''}"></label><label><span>De un total de</span><input id="fof" type="number" inputmode="numeric" min="1" max="600" placeholder="12" value="${f.of || ''}"></label>` : owe ? `<label><span>Cuota al mes</span><input id="fquota" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${esc(f.quota)}"></label>` : ''}${rec ? `<label><span>${inc ? 'Llega el día' : 'Vence el día'}</span><input id="fday" type="number" inputmode="numeric" min="1" max="31" value="${f.day}"></label>` : `<label><span>Fecha</span><input id="fdate" type="date" value="${f.date}"></label>`}</div>
     ${inc && !f.id ? `<button class="tog" role="switch" aria-checked="${f.repeat}" data-act="repeat">Se repite cada mes<i></i></button>` : ''}
+    ${owe && !f.id ? `<button class="tog" role="switch" aria-checked="${f.plan}" data-act="plan">Es en cuotas<i></i></button>` : ''}
     ${f.id && f.wasRec && !owe ? `<button class="tog" role="switch" aria-checked="${f.only}" data-act="only">Cambiar el monto solo en ${mes(ym)}<i></i></button>` : ''}
     <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '.', 0].map(k => `<button data-act="key" data-v="${k}" ${k === '.' ? 'aria-label="Punto decimal"' : ''}>${k}</button>`).join('')}<button data-act="key" data-v="del" aria-label="Borrar">${ic('back')}</button></div>
     <div class="${f.id ? 'two' : ''}">${f.id ? `<button class="del" data-act="remove" aria-label="Eliminar">${ic('trash')}</button>` : ''}<button class="btn" id="save" data-act="save" ${ready() ? '' : 'disabled'}>${f.id ? 'Guardar cambios' : 'Guardar'}</button></div></div>`;
   if (sheet.querySelector('.chips')) sheet.querySelector('.chips').scrollLeft = sl; fit(sheet); over = false; hint();
-  if ($('#fquota')) $('#fquota').oninput = () => { readForm(); $('#save').disabled = !ready(); hint(); };
+  for (const x of ['#fquota', '#fnext', '#fof']) if ($(x)) $(x).oninput = () => { readForm(); $('#save').disabled = !ready(); hint(); };
   if ($('#fdate')) $('#fdate').onchange = () => { readForm(); hint(); };
   from(sheet.querySelector('.seg > i'), 'transform', `translateX(${seg0 * 100}%)`, `translateX(${si * 100}%)`); seg0 = si;
 }
@@ -385,6 +392,7 @@ function key(v) {
 function readForm() {
   if ($('#fname')) form.name = $('#fname').value.trim();
   if ($('#fquota')) { const v = $('#fquota').value.replace(',', '.').replace(/[^\d.]/g, ''); form.quota = /^\d{0,8}(\.\d*)?$/.test(v) ? v : ''; }
+  if ($('#fnext')) { form.next = parseInt($('#fnext').value, 10) || 0; form.of = parseInt($('#fof').value, 10) || 0; }
   if ($('#fday')) form.day = Math.min(31, Math.max(1, parseInt($('#fday').value, 10) || 1));
   if ($('#fdate')?.value) form.date = $('#fdate').value;
 }
@@ -393,16 +401,16 @@ function applyForm(st) {
   const f = form, cents = L.toCents(f.amt), owe = f.kind === 'deuda';
   const name = f.name || catOf(f.kind, f.cat)[1], id = crypto.randomUUID?.() || 'i' + Date.now() + Math.random().toString(36).slice(2);
   if (owe) {
-    const quota = L.toCents(f.quota), here = L.ymOf(now);
+    const { quota, total } = debtOf(f), here = L.ymOf(now);
     if (f.id) {
       const r = st.rec.find(x => x.id === f.id), paid = L.debtInfo(st, r, here).paid, m = r.start > here ? r.start : here;
-      Object.assign(r, { name, day: f.day, debt: cents + paid });
+      Object.assign(r, { name, day: f.day, debt: total + paid });
       if (quota !== L.amountFor(r, m)) L.setAmount(r, m, quota, false);
       return m;
     }
     // si el día de este mes ya pasó, la primera cuota es el mes siguiente
     const start = ym === here && f.day < now.getDate() ? L.addMonths(ym, 1) : ym;
-    st.rec.push({ id, kind: 'fijo', name, cat: 'deudas', day: f.day, start, end: null, amounts: [{ from: start, cents: quota }], only: {}, done: {}, debt: cents });
+    st.rec.push({ id, kind: 'fijo', name, cat: 'deudas', day: f.day, start, end: null, amounts: [{ from: start, cents: quota }], only: {}, done: {}, debt: total, ...(f.plan ? { of: f.of } : {}) });
     return start;
   }
   if (f.kind === 'fijo' || (f.kind === 'ingreso' && f.repeat)) {
@@ -550,7 +558,7 @@ const acts = {
   skip: () => { const n = form.kind === 'gasto' ? L.toCents(form.amt) : 0; closeSheet(); react('pagado'); toast(n ? `Bien. Te guardaste ${money(n)}` : 'Bien pensado'); },
   kind: d => { react('cambia'); readForm(); form.kind = d.k; form.cat = CATS[d.k][0][0]; drawForm(); },
   cat: d => { readForm(); form.cat = d.c; drawForm(); },
-  repeat: () => toggle('repeat'), only: () => toggle('only'),
+  repeat: () => toggle('repeat'), only: () => toggle('only'), plan: () => toggle('plan'),
   key: d => key(d.v), save: saveForm, remove: removeForm,
   currency: d => { state.currency = d.c; commit(); openSettings(); },
   export: exportCopy, import: () => $('#file').click(),
