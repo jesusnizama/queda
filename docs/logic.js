@@ -71,6 +71,18 @@ export function stopRecurring(state, id, ym) {
   else r.end = addMonths(ym, -1);
 }
 
+// Con cuánta plata empezó el mes: lo que el usuario corrigió a mano o lo que sobró del anterior. Lo que no llegó no cuenta.
+export function carryOf(state, ym, cur = ymOf(new Date())) {
+  const first = [...state.rec.map(r => r.start), ...state.movs.map(m => m.date.slice(0, 7)), ...Object.keys(state.open || {})].sort()[0];
+  let c = 0;
+  for (let m = first; m && m <= ym; m = addMonths(m, 1)) {
+    if (state.open?.[m] != null) c = state.open[m];
+    if (m === ym) return c;
+    c = Math.max(0, c + sum(recurring(state, m, 'ingreso', cur).filter(x => x.isDone)) + sum(movements(state, m, 'ingreso')) - sum(recurring(state, m, 'fijo', cur)) - sum(movements(state, m, 'gasto')));
+  }
+  return 0;
+}
+
 export function summary(state, ym, now = new Date()) {
   const today = dateOf(now), cur = ymOf(now), dim = daysIn(ym);
   const when = ym === cur ? 'now' : ym < cur ? 'past' : 'future';
@@ -82,15 +94,26 @@ export function summary(state, ym, now = new Date()) {
   const fixedTotal = sum(fixed), spent = sum(spends);
   const pendingIncome = sum(incomes.filter(x => !x.isDone)) + sum(extra.filter(x => x.date > today));
   const pendingFixed = sum(fixed.filter(x => !x.isDone));
-  const free = income - fixedTotal;      // libre después de fijos
-  const left = free - spent;             // lo que queda de verdad
+  const carry = when === 'future' ? 0 : carryOf(state, ym, cur);
   const daysLeft = when === 'now' ? dim - day + 1 : when === 'future' ? dim : 0;
-  const perDay = daysLeft && left > 0 ? Math.floor(left / daysLeft) : 0;
+
+  // Lo que se puede gastar de verdad. En el mes actual solo cuenta la plata que ya llegó: se mira cuánto queda
+  // justo antes de cada cobro pendiente (con lo que vence hasta ahí) y al cierre del mes, y manda lo más ajustado.
+  const late = incomes.filter(x => !x.isDone && x.dueDay <= day);
+  const coming = when === 'now' ? [...incomes.filter(x => !x.isDone && x.dueDay > day), ...extra.filter(x => x.date > today).map(x => ({ ...x, dueDay: Number(x.date.slice(8)) }))].sort((a, b) => a.dueDay - b.dueDay) : [];
+  const cash = carry + income - (when === 'future' ? 0 : pendingIncome) - (fixedTotal - pendingFixed) - spent;
+  const point = (k, pay) => ({ avail: cash + sum(coming.filter(x => x.dueDay < k)) - sum(fixed.filter(x => !x.isDone && x.dueDay < k)), days: k - day, pay });
+  const points = [...coming.map(x => point(x.dueDay, x)), point(dim + 1, null)];
+  const tight = points.reduce((a, b) => b.avail < a.avail ? b : a);
+  const left = tight.avail, wait = tight.pay;   // lo que queda de verdad, y el cobro que se espera
+  const free = left + spent;                    // libre antes de tus gastos
+  const share = (add, less) => Math.max(0, Math.min(...points.filter(p => p.days > less).map(p => Math.floor((p.avail + add) / (p.days - less)))));
+  const perDay = daysLeft ? share(0, 0) : 0;
 
   // Límite de hoy: se fija con lo que había al empezar el día, así no se estira mientras gastas
   const spentToday = when === 'now' ? sum(spends.filter(x => x.date === today && !x.debt)) : 0;
-  const limit = when === 'now' ? Math.max(0, Math.floor((left + spentToday) / daysLeft)) : 0;
-  const tomorrow = when === 'now' && daysLeft > 1 ? Math.max(0, Math.floor(left / (daysLeft - 1))) : 0;
+  const limit = when === 'now' ? share(spentToday, 0) : 0;
+  const tomorrow = when === 'now' && daysLeft > 1 ? share(0, 1) : 0;
 
   const perDate = Array(dim).fill(0);
   for (const s of spends) perDate[Number(s.date.slice(8)) - 1] += s.cents;
@@ -99,7 +122,7 @@ export function summary(state, ym, now = new Date()) {
   const spentToDate = day ? free - series[day - 1] : 0;
   const pace = Math.round(free * day / dim) - spentToDate; // > 0: gastas más lento que un ritmo parejo
 
-  return { ym, when, day, dim, income, fixedTotal, spent, free, left, perDay, daysLeft, limit, spentToday, todayFree: limit - spentToday, tomorrow, pendingIncome, pendingFixed, series, pace, fixed, incomes, extra, spends };
+  return { ym, when, day, dim, carry, late, wait, until: wait ? wait.dueDay : dim, income, fixedTotal, spent, free, left, perDay, daysLeft, limit, spentToday, todayFree: limit - spentToday, tomorrow, pendingIncome, pendingFixed, series, pace, fixed, incomes, extra, spends };
 }
 
 export const SYMBOL = { PEN: 'S/', USD: '$', EUR: '€', MXN: 'MX$' };
@@ -107,12 +130,12 @@ export const SYMBOL = { PEN: 'S/', USD: '$', EUR: '€', MXN: 'MX$' };
 export function notice(state, now = new Date()) {
   const m = c => `${SYMBOL[state.currency]} ${Math.floor(c / 100).toLocaleString('en-US')}.${pad(c % 100)}`;
   const s = summary(state, ymOf(now), now);
-  if (!s.income) return { title: 'Finan', body: 'Anota lo que te entra este mes para saber cuánto puedes gastar hoy.' };
+  if (!s.income && !s.carry) return { title: 'Finan', body: 'Anota lo que te entra este mes para saber cuánto puedes gastar hoy.' };
   if (state.hide) return { title: 'Tu límite de hoy está listo', body: 'Ábrelo en Finan.' };
   const due = s.fixed.filter(x => !x.isDone && x.dueDay === s.day), late = s.fixed.filter(x => !x.isDone && x.dueDay < s.day);
   const bills = due.length ? ` Hoy vence ${due.map(x => `${x.name} (${m(x.cents)})`).join(', ')}.` : late.length ? ` Tienes ${late.length === 1 ? `vencido: ${late[0].name}` : `${late.length} pagos vencidos`}.` : '';
-  if (s.left <= 0) return { title: 'Hoy no gastes', body: `${s.left < 0 ? `Este mes te faltan ${m(-s.left)}.` : 'Ya no te queda plata libre este mes.'}${bills}` };
-  return { title: s.todayFree > 0 ? `Hoy puedes gastar ${m(s.todayFree)}` : 'Hoy ya no gastes', body: `Te quedan ${m(s.left)} hasta el ${s.dim}.${bills}` };
+  if (s.left <= 0) return { title: 'Hoy no gastes', body: `${s.late.length ? `Si ya te llegó ${s.late[0].name}, márcalo en Finan.` : s.left < 0 ? `Te faltan ${m(-s.left)} hasta el ${s.until}.` : `No te queda plata libre hasta el ${s.until}.`}${bills}` };
+  return { title: s.todayFree > 0 ? `Hoy puedes gastar ${m(s.todayFree)}` : 'Hoy ya no gastes', body: `Te quedan ${m(s.left)} hasta el ${s.until}.${bills}` };
 }
 
 export function byCategory(list) {
@@ -134,6 +157,7 @@ export function normalize(raw) {
     v: 1,
     currency: ['PEN', 'USD', 'EUR', 'MXN'].includes(raw.currency) ? raw.currency : 'PEN',
     hide: !!raw.hide,
+    ...(raw.open == null ? {} : { open: Object.fromEntries(Object.entries(raw.open).map(([k, v]) => [ok(YM.test(k), k), cents(v)])) }), // con cuánto empezó cada mes, corregido a mano
     rec: raw.rec.map(r => ({
       id: ok(ID.test(r.id), r.id), kind: kind(r.kind, ['fijo', 'ingreso']), name: text(r.name), cat: text(r.cat),
       day: ok(Number.isInteger(r.day) && r.day >= 1 && r.day <= 31, r.day),

@@ -8,14 +8,14 @@ const now = new Date(2026, 5, 10, 12);
 
 test('queda = ingresos - fijos - gastos, y reparte por día', () => {
   const s = L.emptyState();
-  s.rec = [rec({ kind: 'ingreso', cents: 300000 }), rec({ kind: 'fijo', cents: 120000 })];
-  s.movs = [mov('2026-06-02', 5050), mov('2026-06-09', 20000, 'ingreso'), mov('2026-05-30', 99999)];
+  s.rec = [rec({ kind: 'ingreso', cents: 300000, start: '2026-06', done: { '2026-06': true }, }), rec({ kind: 'fijo', cents: 120000, start: '2026-06' })];
+  s.movs = [mov('2026-06-02', 5050), mov('2026-06-09', 20000, 'ingreso')];
   const r = L.summary(s, '2026-06', now);
   assert.equal(r.income, 320000);
   assert.equal(r.left, 320000 - 120000 - 5050);
   assert.equal(r.daysLeft, 21);
   assert.equal(r.perDay, Math.floor(194950 / 21));
-  assert.equal(r.pendingIncome, 300000);
+  assert.equal(r.pendingIncome, 0);
   assert.equal(r.series.at(-1), r.left);
 });
 test('marcar pagado no cambia lo que queda', () => {
@@ -71,7 +71,7 @@ test('una cuota pasada sin pagar no baja el saldo', () => {
   assert.equal(L.debtPayment(s, d, '2026-08', '2026-06'), 0);
 });
 test('el límite de hoy no se estira al gastar y castiga los días siguientes', () => {
-  const s = L.emptyState(); s.rec = [rec({ kind: 'ingreso', cents: 210000 })];
+  const s = L.emptyState(); s.rec = [rec({ kind: 'ingreso', cents: 210000, done: { '2026-06': true }, })];
   let r = L.summary(s, '2026-06', now);
   assert.deepEqual([r.limit, r.todayFree], [10000, 10000]);
   s.movs = [mov('2026-06-10', 4000)]; r = L.summary(s, '2026-06', now);
@@ -86,7 +86,7 @@ test('la copia conserva deudas y abonos', () => {
 
 test('el aviso diario dice el límite de hoy y lo que vence', () => {
   const s = L.emptyState(); assert.match(L.notice(s, now).body, /Anota/);
-  s.rec = [rec({ kind: 'ingreso', cents: 210000 + 5000 }), rec({ kind: 'fijo', cents: 5000, day: 10, name: 'Luz' })];
+  s.rec = [rec({ kind: 'ingreso', cents: 210000 + 5000, start: '2026-06', done: { '2026-06': true }, }), rec({ kind: 'fijo', cents: 5000, start: '2026-06', day: 10, name: 'Luz' })];
   assert.deepEqual(L.notice(s, now), { title: 'Hoy puedes gastar S/ 100.00', body: 'Te quedan S/ 2,100.00 hasta el 30. Hoy vence Luz (S/ 50.00).' });
   s.hide = true; assert.doesNotMatch(JSON.stringify(L.notice(s, now)), /\d/); s.hide = false;
   s.movs = [mov('2026-06-02', 300000)]; assert.deepEqual(L.notice(s, now).title, 'Hoy no gastes');
@@ -102,7 +102,7 @@ test('cuota 10 de 12 desde enero: faltan tres y termina en marzo', () => {
 
 test('pagar en diciembre la cuota de enero descuenta diciembre y libera enero', () => {
   const s = L.emptyState(), d = rec({ kind: 'fijo', cents: 43600, start: '2027-01', debt: 130800, of: 12, day: 20 }), now = new Date(2026, 11, 31);
-  s.rec = [rec({ kind: 'ingreso', cents: 300000, start: '2026-12', amounts: [{ from: '2026-12', cents: 300000 }] }), { ...d, amounts: [{ from: '2027-01', cents: 43600 }] }];
+  s.rec = [rec({ kind: 'ingreso', cents: 300000, start: '2026-12', done: { '2026-12': true }, amounts: [{ from: '2026-12', cents: 300000 }] }), { ...d, amounts: [{ from: '2027-01', cents: 43600 }] }];
   const r = s.rec[1], left = m => L.summary(s, m, now).left; assert.deepEqual([left('2026-12'), left('2027-01')], [300000, 256400]);
   s.movs = [{ ...mov('2026-12-31', 43600), debt: r.id, covers: '2027-01' }];
   assert.deepEqual([left('2026-12'), left('2027-01'), left('2027-02'), left('2027-03'), left('2027-04')], [256400, 300000, 256400, 256400, 300000]);
@@ -111,4 +111,30 @@ test('pagar en diciembre la cuota de enero descuenta diciembre y libera enero', 
   s.movs[0].cents = 40000; assert.equal(L.debtPayment(s, r, '2027-01', '2026-12'), 3600, 'si pagó de menos, falta la diferencia');
   delete s.movs[0].covers; s.movs[0].cents = 43600; assert.deepEqual([left('2027-01'), left('2027-02'), left('2027-03')], [256400, 256400, 300000], 'un extra acorta el final');
   s.movs = []; assert.equal(L.debtInfo(s, r, '2026-12').left, 130800);
+});
+
+test('el sueldo que aún no llega no se puede gastar; lo que sobró del mes anterior sí', () => {
+  const s = L.emptyState(), at = d => new Date(2027, 0, d, 9), sum = d => L.summary(s, '2027-01', at(d));
+  const pay = rec({ kind: 'ingreso', name: 'Sueldo', cents: 200000, day: 31, start: '2026-12', done: { '2026-12': true }, amounts: [{ from: '2026-12', cents: 200000 }] });
+  s.rec = [pay, rec({ kind: 'fijo', cents: 30000, day: 15, start: '2027-01', amounts: [{ from: '2027-01', cents: 30000 }] })];
+  s.movs = [mov('2026-12-20', 110000)];
+  let r = sum(1); assert.deepEqual([r.carry, r.left, r.limit, r.until, r.wait.name], [90000, 60000, 2000, 31, 'Sueldo']);
+  assert.match(L.notice(s, at(1)).body, /Te quedan S\/ 600\.00 hasta el 31/);
+  pay.day = 1; r = sum(1); assert.deepEqual([r.left, r.late.length], [60000, 1], 'se esperaba hoy y no llegó: tampoco cuenta');
+  pay.done['2027-01'] = true; assert.equal(sum(1).left, 260000); delete pay.done['2027-01']; pay.day = 31;
+  s.open = { '2027-01': 45000 }; assert.equal(sum(1).left, 15000, 'manda lo que corrigió a mano');
+  assert.deepEqual(L.normalize(JSON.parse(JSON.stringify(s))), s);
+  s.open = { '2027-01': 10000 }; assert.deepEqual([sum(1).left, sum(1).limit], [-20000, 0]);
+  assert.match(L.notice(s, at(1)).body, /Te faltan S\/ 200\.00 hasta el 31/);
+  assert.throws(() => L.normalize({ ...s, open: { '2027-01': -5 } }));
+});
+test('lo que vence después del cobro lo paga ese cobro, y un cobro chico no libera todo', () => {
+  const s = L.emptyState(), at = new Date(2026, 5, 1, 9); s.open = { '2026-06': 40000 };
+  s.rec = [rec({ kind: 'ingreso', cents: 200000, day: 5, start: '2026-06' }), rec({ kind: 'fijo', cents: 90000, day: 10, start: '2026-06' })];
+  let r = L.summary(s, '2026-06', at); assert.deepEqual([r.left, r.until, r.limit], [40000, 5, 5000]); // 1500/30 = 50 al cierre: manda lo más ajustado
+  s.rec[0].amounts[0].cents = 1000; s.rec[0].day = 12; s.rec[1].amounts[0].cents = 10000; r = L.summary(s, '2026-06', at);
+  assert.deepEqual([r.left, r.limit], [30000, Math.floor(31000 / 30)]);
+});
+test('un mes que cerró en rojo no resta plata al siguiente', () => {
+  const s = L.emptyState(); s.movs = [mov('2026-05-10', 5000)]; assert.equal(L.carryOf(s, '2026-06', '2026-06'), 0); assert.equal(L.carryOf(L.emptyState(), '2026-06'), 0);
 });

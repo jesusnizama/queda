@@ -110,24 +110,28 @@ function movRow(m, withDay) {
 
 /* ---------- Pantallas ---------- */
 function home(s) {
-  const has = s.income || s.fixedTotal || s.spent;
+  const has = s.income || s.fixedTotal || s.spent || s.carry;
   if (!has) return guide(s) + inbox();
   const last = mes(ym);
   let line;
-  if (s.left < 0) line = s.when === 'past' ? 'Gastaste más de lo que entró.' : 'Ya comprometiste más de lo que entra este mes.';
+  if (s.when === 'past' && s.pendingIncome) line = `Falta marcar como recibido: ${money(s.pendingIncome)}.`;
+  else if (s.when === 'now' && s.late.length) line = `Sin contar ${esc(s.late[0].name)}, que aún no marcas como recibido.`;
+  else if (s.left < 0) line = s.when === 'past' ? 'Gastaste más de lo que entró.' : s.wait ? `Te falta para lo que vence antes del ${s.until}.` : 'Ya comprometiste más de lo que tienes.';
+  else if (s.wait && s.when === 'now') line = `Hasta el ${s.until}, cuando llega ${esc(s.wait.name)}.`;
   else if (s.when === 'past') line = `Así cerraste ${last}.`;
   else if (s.when === 'now') line = s.daysLeft === 1 ? 'Hoy es el último día del mes.' : `Para ${s.daysLeft} días, hasta el ${s.dim}.`;
   else line = `Cálculo para ${last} con lo que ya tienes anotado.`;
   const pend = s.fixed.filter(x => !x.isDone);
+  const due = s.when === 'now' && s.late.length ? `<section class="card"><header><h2>¿Ya te llegó?</h2></header>${s.late.map(recRow).join('')}</section>` : '';
   const pays = pend.length ? `<section class="card"><header><h2>Por pagar</h2><button class="link" data-act="tab" data-t="fijos">Ver fijos</button></header>${pend.slice(0, 4).map(recRow).join('')}</section>` : '';
   const recent = s.spends.length ? `<section class="card"><header><h2>Últimos gastos</h2><button class="link" data-act="tab" data-t="gastos">Ver todos</button></header>${s.spends.slice(0, 4).map(m => movRow(m, true)).join('')}</section>` : '';
   const tile = (t, sub, c, to, kind) => `<button class="tile g-${kind}" data-act="tab" data-t="${to}" aria-label="${t}: ${money(c)}. ${sub}"><span><i></i>${t}</span><b class="num" style="--n:${plain(c).length}">${plain(c)}</b><small>${sub}</small></button>`;
   const steps = !s.income || !s.fixedTotal ? guideCard(s) : '';
   return `${topbar()}
   <section class="slab"><i class="pet-slot" data-size="120"></i>
-    <h1>${s.when === 'past' ? 'Te quedó' : 'Te queda de verdad'}</h1>${big(s.left)}<p>${line}</p>${s.when === 'now' && s.income ? today(s) : ''}
+    <h1>${s.when === 'past' ? 'Te quedó' : 'Te queda de verdad'}</h1>${big(s.left)}<p>${line}</p>${s.when === 'now' && (s.income || s.carry) ? today(s) : ''}
     ${s.free > 0 ? field(s) : ''}</section>
-  ${inbox()}${steps}
+  ${due}${inbox()}${steps}
   <section class="tiles">
     ${tile('Entra', s.pendingIncome ? `Falta ${plain(s.pendingIncome)}` : 'Recibido', s.income, 'ingresos', 'ingreso')}
     ${tile('Fijos', s.pendingFixed ? `Falta ${plain(s.pendingFixed)}` : s.fixed.length ? 'Pagados' : 'Ninguno', s.fixedTotal, 'fijos', 'fijo')}
@@ -236,9 +240,11 @@ function recScreen(s, kind) {
   const inc = kind === 'ingreso', list = inc ? s.incomes : s.fixed, extra = inc ? s.extra : [];
   const total = inc ? s.income : s.fixedTotal, pend = inc ? s.pendingIncome : s.pendingFixed;
   const any = list.length || extra.length;
+  const from = inc && s.when !== 'future' && (any || s.carry) ? `<section class="card"><div class="row"><button class="main" data-act="saldo"><span class="ico">${ic('work')}</span><span class="t"><span>Empezaste ${mes(ym)} con</span><small>${state.open?.[ym] != null ? 'Lo pusiste tú' : `Sobró de ${mes(L.addMonths(ym, -1))}`} · Corregir</small></span><span class="num">${money(s.carry)}</span></button></div></section>` : '';
   const top = any ? `${big(total)}<p>${pend ? `${inc ? 'Falta recibir' : 'Falta pagar'} ${money(pend)}` : inc ? 'Ya recibiste todo' : 'Ya pagaste todo'}</p>` : '';
   const body = any ? `
     <div class="meter wide"><i style="width:${total ? (total - pend) / total * 100 : 0}%"></i></div>
+    ${from}
     ${list.length ? `<section class="card"><header><h2>Cada mes</h2></header>${list.map(recRow).join('')}</section>` : ''}
     ${extra.length ? `<section class="card"><header><h2>Solo este mes</h2></header>${extra.map(m => movRow(m, true)).join('')}</section>` : ''}
     <button class="btn alt" data-act="add" data-k="${kind}">${inc ? 'Agregar ingreso' : 'Agregar gasto fijo'}</button>`
@@ -347,12 +353,12 @@ sheet.addEventListener('pointerup', dragEnd); sheet.addEventListener('pointercan
 // Deuda en cuotas: el monto grande es la cuota y el total sale de las que faltan
 const leftOver = f => f.next >= 1 && f.of >= f.next && f.of <= 600 ? f.of - f.next + 1 : 0;
 const debtOf = f => f.plan ? { quota: L.toCents(f.amt), total: L.toCents(f.amt) * leftOver(f) } : { quota: L.toCents(f.quota), total: L.toCents(f.amt) };
-const ready = () => L.toCents(form.amt) > 0 && (form.kind !== 'deuda' || (debtOf(form).quota > 0 && debtOf(form).total > 0));
+const ready = () => form.kind === 'saldo' ? form.amt !== '' : L.toCents(form.amt) > 0 && (form.kind !== 'deuda' || (debtOf(form).quota > 0 && debtOf(form).total > 0));
 // Aviso en vivo: qué pasa con tu plata si anotas esto
 let over = false;
 function hint() {
   const el = $('#hint'); if (!el) return;
-  const g = ready() ? check() : null, was = over; let t = '';
+  const g = ready() ? check() : null, was = over; let t = form.kind === 'saldo' ? 'La plata que tenías el día 1, antes de gastar' : '';
   over = !!g?.over;
   if (g && !g.free) t = g.over ? (g.day ? `Te pasas de hoy por ${money(g.by)}` : `No alcanza: te faltarían ${money(g.by)}`) : g.day ? `Hoy te quedarían ${money(g.after.todayFree)}` : `Te quedarían ${money(g.after.left)} en ${mes(g.m)}`;
   else if (form.kind === 'deuda' && form.plan) t = 'Pon cuánto pagas en cada cuota';
@@ -366,6 +372,7 @@ function drawForm() {
   const f = form, inc = f.kind === 'ingreso', owe = f.kind === 'deuda', rec = owe || f.kind === 'fijo' || (inc && f.repeat);
   const si = SEG.findIndex(x => x[0] === f.kind);
   const target = f.debt && state.rec.find(x => x.id === f.debt);
+  if (f.kind === 'saldo') return drawSaldo();
   const head = f.debt ? `<h2>Pago${target ? ` de ${esc(target.name)}` : ''}</h2>` : f.id ? `<h2>${owe ? 'Editar deuda' : f.kind === 'fijo' ? 'Editar gasto fijo' : inc ? 'Editar ingreso' : 'Editar gasto'}</h2>`
     : `<div class="seg"><i style="transform:translateX(${si * 100}%)"></i>${SEG.map(([k, l]) => `<button data-act="kind" data-k="${k}" aria-pressed="${f.kind === k}">${l}</button>`).join('')}</div>`;
   const sl = sheet.querySelector('.chips')?.scrollLeft || 0;
@@ -381,12 +388,22 @@ function drawForm() {
     ${f.debt && f.covers ? `<button class="tog" role="switch" aria-checked="${f.cover}" data-act="cover"><span>Es la cuota de ${mes(f.covers)}<small>Apágalo si es un pago extra</small></span><i></i></button>` : ''}
     ${owe && !f.id ? `<button class="tog" role="switch" aria-checked="${f.plan}" data-act="plan">Es en cuotas<i></i></button>` : ''}
     ${f.id && f.wasRec && !owe ? `<button class="tog" role="switch" aria-checked="${f.only}" data-act="only">Cambiar el monto solo en ${mes(ym)}<i></i></button>` : ''}
-    <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '.', 0].map(k => `<button data-act="key" data-v="${k}" ${k === '.' ? 'aria-label="Punto decimal"' : ''}>${k}</button>`).join('')}<button data-act="key" data-v="del" aria-label="Borrar">${ic('back')}</button></div>
+    ${padHtml()}
     <div class="${f.id ? 'two' : ''}">${f.id ? `<button class="del" data-act="remove" aria-label="Eliminar">${ic('trash')}</button>` : ''}<button class="btn" id="save" data-act="save" ${ready() ? '' : 'disabled'}>${f.id ? 'Guardar cambios' : 'Guardar'}</button></div></div>`;
   if (sheet.querySelector('.chips')) sheet.querySelector('.chips').scrollLeft = sl; fit(sheet); over = false; hint();
   for (const x of ['#fquota', '#fnext', '#fof']) if ($(x)) $(x).oninput = () => { readForm(); $('#save').disabled = !ready(); hint(); };
   if ($('#fdate')) $('#fdate').onchange = () => { readForm(); hint(); };
   from(sheet.querySelector('.seg > i'), 'transform', `translateX(${seg0 * 100}%)`, `translateX(${si * 100}%)`); seg0 = si;
+}
+const padHtml = () => `<div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '.', 0].map(k => `<button data-act="key" data-v="${k}" ${k === '.' ? 'aria-label="Punto decimal"' : ''}>${k}</button>`).join('')}<button data-act="key" data-v="del" aria-label="Borrar">${ic('back')}</button></div>`;
+// Con cuánta plata empezó el mes: manda sobre el cálculo
+function drawSaldo() {
+  sheet.dataset.kind = 'ingreso';
+  sheet.innerHTML = `<div class="sheet" aria-label="Plata al empezar el mes"><i class="grab"></i>
+    <div class="bar"><h2>Empezaste ${mes(ym)} con</h2><button class="round glass" data-act="close" aria-label="Cerrar">${ic('x')}</button></div>
+    <div class="amount" id="amt" aria-live="polite">${amountHtml()}</div><p class="hint" id="hint"></p>${padHtml()}
+    <button class="btn" id="save" data-act="save" ${ready() ? '' : 'disabled'}>Guardar</button>${state.open?.[ym] != null ? '<button class="btn alt" data-act="saldoauto">Volver al cálculo de Finan</button>' : ''}</div>`;
+  fit(sheet); over = false; hint();
 }
 function key(v) {
   let a = form.fresh && v !== 'del' ? '' : form.amt; const before = form.amt; form.fresh = false;
@@ -435,9 +452,9 @@ function applyForm(st) {
 }
 // Modo rígido: simula el cambio y dice si alcanza. Los gastos de hoy se miden contra el límite de hoy; lo demás, contra el mes.
 function check() {
-  if (form.kind === 'ingreso' || form.mail) return null; // lo del correo ya se pagó: no hay nada que frenar
+  if (form.kind === 'ingreso' || form.kind === 'saldo' || form.mail) return null; // lo del correo ya se pagó: no hay nada que frenar
   const st = structuredClone(state), m = applyForm(st), before = L.summary(state, m, now), after = L.summary(st, m, now);
-  const g = { m, before, after, free: !before.income }; // sin ingresos anotados no hay contra qué medir
+  const g = { m, before, after, free: !before.income && !before.carry }; // sin ingresos anotados no hay contra qué medir
   if (g.free || after.left >= before.left) return g;
   g.day = form.kind === 'gasto' && !form.debt && form.date === L.dateOf(now) && after.left >= 0;
   g.by = g.day ? -after.todayFree : -after.left; g.over = g.by > 0;
@@ -445,6 +462,7 @@ function check() {
 }
 function saveForm() {
   readForm(); if (!ready()) return;
+  if (form.kind === 'saldo') { const c = L.toCents(form.amt); snap(); state.open = { ...state.open, [ym]: c }; closeSheet(); commit(); react('entra'); return toast('Guardado', true); }
   const g = check(); if (g?.over) return drawStop(g);
   store();
 }
@@ -563,6 +581,8 @@ const acts = {
   done: d => { const r = state.rec.find(x => x.id === d.id), on = !r.done[ym]; snap(); if (on) r.done[ym] = true; else delete r.done[ym]; justDone = on ? r.id : null; commit(); if (on) { react(r.kind === 'ingreso' ? 'entra' : 'pagado'); pulse(r.kind); } if (on) toast(r.kind === 'ingreso' ? 'Recibido' : 'Pagado', true); },
   abono: d => payDebt(d.id), cover: () => toggle('cover'),
   mailpay: d => { const x = inboxList().find(i => i.id === d.id); if (x) payDebt(d.debt, x); },
+  saldo: () => { openForm('ingreso'); Object.assign(form, { kind: 'saldo', amt: centsToStr(cur.carry), fresh: true }); drawForm(); },
+  saldoauto: () => { snap(); delete state.open[ym]; closeSheet(); commit(); toast('Listo', true); },
   edit: () => drawForm(), force: () => {},
   skip: () => { const n = form.kind === 'gasto' ? L.toCents(form.amt) : 0; closeSheet(); react('pagado'); toast(n ? `Bien. Te guardaste ${money(n)}` : 'Bien pensado'); },
   kind: d => { react('cambia'); readForm(); form.kind = d.k; form.cat = CATS[d.k][0][0]; drawForm(); },
